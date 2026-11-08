@@ -133,15 +133,17 @@ define(function(require) {
 	};
 	const collectIdentifiedObjectsDeep = (obj, values, seen) => {
 		values = values || [];
-		seen = seen || [];
+		seen = seen || new WeakSet();
 
-		if(obj instanceof Array) {
-			obj.forEach(value => collectIdentifiedObjectsDeep(value, values, seen));
-		} else if(obj && typeof obj === "object") {
-			if(seen.indexOf(obj) !== -1) return values;
-			seen.push(obj);
-			if(idKeysOf(obj).length) pushUnique(values, obj);
-			Object.keys(obj).forEach(key => collectIdentifiedObjectsDeep(obj[key], values, seen));
+		if(obj && typeof obj === "object") {
+			if(seen.has(obj)) return values;
+			seen.add(obj);
+			if(obj instanceof Array) {
+				obj.forEach(value => collectIdentifiedObjectsDeep(value, values, seen));
+			} else {
+				if(idKeysOf(obj).length) values.push(obj);
+				Object.keys(obj).forEach(key => collectIdentifiedObjectsDeep(obj[key], values, seen));
+			}
 		}
 		return values;
 	};
@@ -174,6 +176,7 @@ define(function(require) {
 			featureMemberIndex: null,
 			identified: null,
 			byId: null,
+			byGmlId: null,
 			sharedObjects: null
 		};
 
@@ -206,6 +209,30 @@ define(function(require) {
 				});
 			});
 			return model.byId;
+		};
+		model.indexByGmlId = () => {
+			if(model.byGmlId) return model.byGmlId;
+			const index = Object.create(null);
+			const seen = new WeakSet();
+			const visit = (value, ancestors) => {
+				if(!value || typeof value !== "object" || seen.has(value)) return;
+				seen.add(value);
+				if(value instanceof Array) {
+					value.forEach(item => visit(item, ancestors));
+					return;
+				}
+				const id = value["@_gml:id"] || value["@gml:id"] || value["gml:id"];
+				if(id) index[String(id).replace(/^#?_?/, "").toLowerCase()] = {
+					element: value, ancestors: ancestors
+				};
+				const parents = id ? [value].concat(ancestors) : ancestors;
+				Object.keys(value).filter(key => key !== "@_xlink:href-resolved" &&
+					key !== "@xlink:href-resolved" && key !== "xlink:href-resolved")
+					.forEach(key => visit(value[key], parents));
+			};
+			visit(model.xml || model.root, []);
+			model.byGmlId = index;
+			return index;
 		};
 		model.collectSharedObjects = () => {
 			if(model.sharedObjects) return model.sharedObjects;

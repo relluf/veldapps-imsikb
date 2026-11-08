@@ -21,6 +21,16 @@ define(function(require) {
 			};
 		}
 		if(parseFloat(version) >= parseFloat("12.0.0")) {
+			const rootKey = Object.keys(xml).find(key => key.split(":").pop() === "FeatureCollectionIMSIKB0101");
+			const root = rootKey && xml[rootKey];
+			const memberKey = root && Object.keys(root).find(key => key.split(":").pop() === "featureMember");
+			if(root && memberKey && memberKey !== rootKey.split(":")[0] + ":featureMember") {
+				const wrapper = {};
+				const adapted = Object.assign({}, root);
+				adapted[rootKey.split(":")[0] + ":featureMember"] = root[memberKey];
+				wrapper[rootKey] = adapted;
+				return Xml.gml(wrapper);
+			}
 			return Xml.gml(xml);
 		}
 		if(get("bodeminformatie.metainformatie.@_versie", xml)) {

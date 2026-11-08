@@ -46,20 +46,23 @@ define(function(require) {
 
 	const collectObjectsForKeys = (obj, keys, values, seen) => {
 		values = values || [];
-		seen = seen || createSeenObjects();
+		seen = seen || new WeakSet();
 
-		if(obj instanceof Array) {
-			obj.forEach(value => collectObjectsForKeys(value, keys, values, seen));
-		} else if(obj && typeof obj === "object") {
-			if(hasSeenObject(seen, obj)) return values;
-			addSeenObject(seen, obj);
-
-			Object.keys(obj).forEach(key => {
-				if(keys.indexOf(key) !== -1) {
-					arrX(obj[key]).forEach(value => values.indexOf(value) === -1 && values.push(value));
-				}
-				collectObjectsForKeys(obj[key], keys, values, seen);
-			});
+		if(obj && typeof obj === "object") {
+			const weakSeen = seen instanceof WeakSet;
+			if(weakSeen ? seen.has(obj) : hasSeenObject(seen, obj)) return values;
+			if(weakSeen) seen.add(obj);
+			else addSeenObject(seen, obj);
+			if(obj instanceof Array) {
+				obj.forEach(value => collectObjectsForKeys(value, keys, values, seen));
+			} else {
+				Object.keys(obj).forEach(key => {
+					if(keys.indexOf(key) !== -1) {
+						arrX(obj[key]).forEach(value => values.indexOf(value) === -1 && values.push(value));
+					}
+					collectObjectsForKeys(obj[key], keys, values, seen);
+				});
+			}
 		}
 
 		return values;

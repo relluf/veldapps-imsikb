@@ -1,3 +1,38 @@
+### `2026/11/08` Scales SIKB profiles, connects validation to source and prepares BoToVa requests
+
+#### SIKB parsing, data and map traversal
+
+* Changes [src/Document.js]() and [src/DocumentModel.js]() to recognize IMSIKB feature collections with default or nonstandard namespace prefixes, expose direct document collections and maintain cycle-safe cached indexes for GML identifiers and their owning elements.
+* Refactors [src/ol/layers/common.js]() and [src/ol/layers/Testing.js]() to traverse arrays and shared object graphs safely and to reuse normalized document views without repeatedly collecting the full parsed tree.
+* Keeps the package-owned SIKB facet on the generic XML document base, preserves validation and import actions and adds direct upload preparation for a SIKB Onderzoek document.
+
+#### Large profile rendering and filtering
+
+* Changes [src/profiles.js]() to collect lightweight borehole shells first and hydrate intervals, relations, characteristics, analyses and source GUIDs only when rendering or navigation requires them.
+* Extends [src/rendering/profiles.js]() with stable per-element SVG identities for boreholes, layers, filters, finishings and samples, allowing the source editor to highlight the exact profile fragments.
+* Refactors [src/vcl-comps/Tabs$/Document.sikb.js]() to render near-viewport placeholders in frame-budgeted batches, defer expensive filter fields, preserve pending visible profiles and avoid document-sized cursor scans for large XML sources.
+* Adds automatic horizontal and vertical profile layouts, compact profile counts, scroll-aware zooming and a resizable, persistent and internally scrollable filter popup whose header shows matches, total profiles and rendered cards.
+
+#### Source navigation and validation presentation
+
+* Synchronizes editor positions, validation GUIDs and profile relations so borings, layers, filters, finishings, samples, characteristics and analyses select their proven parent cards and matching SVG fragments without forcing unrelated profiles to hydrate.
+* Adds colored validation-status badges, direct source-position links, optional dimming of unrelated profiles and a one-time default for **Weergave volgt editor** that leaves explicit user choices intact.
+* Updates [src/vcl-comps/Tabs$/Document.sikb.css.js]() for selected fragments, filter controls, popup layout, validation badges and the shared responsive menubar behavior of **Valideren**, **Toetsen**, **Opties** and **Mappen**.
+
+#### BoToVa request and result workflow
+
+* Adds [src/botova/prepare-request-xml.js]() to create an idempotent `BoToVa-heen.xml` containing only projects, samples and testable analyses, remove dangling references and report skipped or repaired analysis values.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() so prepared input can be opened separately or tested directly, an already open prepared document is reused, every test round receives unique result/log URIs and input/result nodes become expandable when children are attached.
+* Distinguishes prepared BoToVa input from returned testing conclusions, shows a compact sample/analysis summary before results exist and orders testing judgments by their domain-table `Volgorde` value.
+
+#### Documentation and regression coverage
+
+* Updates [.md]() and the new [PROMPTS.md]() with the large-document, validation-navigation, BoToVa, profile-layout and filter-popup outcomes; [package.json]() includes the added focused suites in `npm test`.
+* Adds [test/BotovaRequestActions.test.cjs](), [test/DocumentSikbInputPreview.test.cjs]() and extends [test/Profiles.test.js]() for request preparation, result ownership, input presentation, source identities and profile relationships.
+* Adds [test/CommonTraversal.test.cjs](), [test/DocumentDataView.test.js]() and [test/DocumentGenericBase.test.cjs]() for cycle-safe traversal, normalized collection views, default namespaces and generic facet inheritance.
+* Adds [test/DocumentSikbActions.test.js](), [test/DocumentSikbFollowDefault.test.js]() and [test/DocumentSikbValidationNavigation.test.js]() for action visibility, follow-state ownership and direct, nested and multi-profile navigation.
+* Adds [test/DocumentSikbLargeXmlPerformance.test.js](), [test/DocumentSikbProfileBatch.test.js]() and [test/DocumentSikbProfileFilterPerformance.test.js]() for bounded cursor lookup, progressive rendering, automatic layout and 900-plus-profile filtering.
+
 ### `2026/08/07` Adapts borehole depth axes to the available profile space
 
 #### Adaptive profile ticks

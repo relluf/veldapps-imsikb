@@ -800,9 +800,31 @@ define(function(require) {
 			return model.objectContext;
 		}
 		const collectStarted = Date.now();
-		const objects = model.collectSharedObjects();
+		const view = result && result.view === xml ? result.view : null;
+		const directCollections = view && Object.keys(view).filter(key => view[key] instanceof Array);
+		const objects = directCollections && directCollections.length ? (() => {
+			const identified = directCollections.reduce((all, key) => all.concat(view[key]), []);
+			const fromView = name => {
+				const keys = model.typeGroups[name] || [];
+				const values = keys.reduce((all, key) => all.concat(view[key] || []), []);
+				return keys.length > 1 ? Array.from(new Set(values)) : values;
+			};
+			return {
+				identified: identified,
+				projects: fromView("projects"),
+				boreholes: fromView("boreholes"),
+				trenches: fromView("trenches"),
+				layers: fromView("layers"),
+				finishings: fromView("finishings"),
+				filters: fromView("filters"),
+				samples: fromView("samples"),
+				characteristics: fromView("characteristics"),
+				analyses: fromView("analyses"),
+				testingConclusions: fromView("testingConclusions")
+			};
+		})() : model.collectSharedObjects();
 		const indexStarted = Date.now();
-		const objectIndex = model.indexById();
+		const objectIndex = directCollections && directCollections.length ? indexObjects(objects.identified) : model.indexById();
 		const context = {
 			model: model,
 			xml: xml,
@@ -842,8 +864,14 @@ define(function(require) {
 	function indexAnalysesByTarget(context) {
 		context.objects.analyses.forEach(analysis => {
 			featureOfInterestTargetsOf(analysis, context.objectIndex).forEach(value => {
-				referenceKeysForValue(context, value).forEach(key =>
-					addByReferenceKey(context.analysesByTargetKey, key, analysis));
+				const targets = [value];
+				resolveSampleBoreholes(value, context.sampleIndex || context.objectIndex,
+					context.boreholeIndex || context.objectIndex).forEach(pair => {
+					if(targets.indexOf(pair.sample) === -1) targets.push(pair.sample);
+					if(targets.indexOf(pair.borehole) === -1) targets.push(pair.borehole);
+				});
+				targets.forEach(target => referenceKeysForValue(context, target).forEach(key =>
+					addByReferenceKey(context.analysesByTargetKey, key, analysis)));
 			});
 		});
 	}
@@ -876,6 +904,7 @@ define(function(require) {
 		const sharedDuration = Date.now() - sharedStarted;
 		if(!shared || !shared.xml) return null;
 		const context = {
+			model: shared.model,
 			xml: shared.xml,
 			idKeysCache: shared.idKeysCache,
 			objectTypeCache: shared.objectTypeCache,
@@ -900,9 +929,11 @@ define(function(require) {
 		context.boreholeIndex = shared.boreholeIndex || (shared.boreholeIndex = indexObjects(context.boreholes));
 		const samplePairsStarted = Date.now();
 		context.sampleObjects.forEach(sample => {
-			resolveSampleBoreholes(sample, context.sampleIndex, context.boreholeIndex).forEach(pair => {
-				const key = cachedObjectKeyOf(context, pair.borehole);
-				(context.samplePairsByBorehole[key] = context.samplePairsByBorehole[key] || []).push(pair);
+			relationEntriesOf(sample).filter(isBoreholeRelation).forEach(relation => {
+				resolveRelationTargets(sample, context.boreholeIndex, candidate => candidate === relation).forEach(borehole => {
+					const key = cachedObjectKeyOf(context, borehole);
+					(context.samplePairsByBorehole[key] = context.samplePairsByBorehole[key] || []).push({ sample: sample, borehole: borehole });
+				});
 			});
 		});
 		const characteristicStarted = Date.now();
@@ -1017,7 +1048,66 @@ define(function(require) {
 		}
 		return intervals.sort((a, b) => a.upper - b.upper || a.lower - b.lower || a.kind.localeCompare(b.kind));
 	}
-	function collectBoreholeProfiles(result) {
+	function hydrateBoreholeProfile(profile, context) {
+		if(profile.intervalsPrepared === false) {
+			profile.intervals = collectBoreholeProfileIntervals(profile.borehole,
+				context.xml, context.objectIndex, context);
+			profile.intervalsPrepared = true;
+		}
+		return profile;
+	}
+	function profileCollectionCounts(profile, context) {
+		if(profile.collectionCounts) return profile.collectionCounts;
+		const groups = { Laag: new Set(), Filter: new Set(), Afwerking: new Set(), Monster: new Set() };
+		const add = (kind, target) => {
+			if(groups[kind] && target) groups[kind].add(target);
+		};
+		if(profile.intervalsPrepared !== false) {
+			(profile.intervals || []).forEach(interval => add(interval.kind, interval.target));
+		} else {
+			relationEntriesOf(profile.borehole).forEach(relation => {
+				const kind = intervalKindForRole(relationRoleOf(relation));
+				if(groups[kind]) resolveRelationTargets(profile.borehole, context.objectIndex,
+					candidate => candidate === relation).forEach(target => add(kind, target));
+			});
+			cachedIdKeysOf(context, profile.borehole).forEach(key => {
+				((context.profileEntriesByBoreholeKey || {})[key] || []).forEach(entry => add(entry.kind, entry.target));
+			});
+			((context.samplePairsByBorehole || {})[cachedObjectKeyOf(context, profile.borehole)] || [])
+				.forEach(pair => add("Monster", pair.sample));
+		}
+		profile.collectionCounts = {
+			Laag: groups.Laag.size,
+			Filter: groups.Filter.size,
+			Afwerking: groups.Afwerking.size,
+			Monster: groups.Monster.size
+		};
+		return profile.collectionCounts;
+	}
+	function relatedProfileTargets(profile, context) {
+		if(profile.relatedTargets) return profile.relatedTargets;
+		const targets = new Set([profile.borehole]);
+		if(profile.intervalsPrepared !== false) {
+			(profile.intervals || []).forEach(interval => targets.add(interval.target));
+		} else {
+			relationEntriesOf(profile.borehole).forEach(relation => {
+				if(intervalKindForRole(relationRoleOf(relation))) {
+					resolveRelationTargets(profile.borehole, context.objectIndex,
+						candidate => candidate === relation).forEach(target => targets.add(target));
+				}
+			});
+			cachedIdKeysOf(context, profile.borehole).forEach(key => {
+				((context.profileEntriesByBoreholeKey || {})[key] || [])
+					.forEach(entry => targets.add(entry.target));
+			});
+			((context.samplePairsByBorehole || {})[cachedObjectKeyOf(context, profile.borehole)] || [])
+				.forEach(pair => targets.add(pair.sample));
+		}
+		profile.relatedTargets = targets;
+		return targets;
+	}
+	function collectBoreholeProfiles(result, options) {
+		options = options || {};
 		const started = Date.now();
 		const timeline = [];
 		const addTimingStep = (name, stepStarted) => {
@@ -1052,7 +1142,8 @@ define(function(require) {
 		};
 		const profiles = context.boreholes.map((borehole, index) => {
 			let partStarted = Date.now();
-			const intervals = collectBoreholeProfileIntervals(borehole, contextXml, context.objectIndex, context);
+			const intervals = options.deferIntervals ? [] :
+				collectBoreholeProfileIntervals(borehole, contextXml, context.objectIndex, context);
 			profileParts.intervals += Date.now() - partStarted;
 			partStarted = Date.now();
 			const name = featureNameOf(borehole, sf("Borehole %d", index + 1));
@@ -1070,6 +1161,7 @@ define(function(require) {
 				characteristicText: undefined,
 				analysisText: undefined,
 				diagnostics: undefined,
+				intervalsPrepared: !options.deferIntervals,
 				intervals: intervals
 			};
 		});
@@ -1100,8 +1192,8 @@ define(function(require) {
 	}
 	function sikbVersionOf(result, xml) {
 		result = result || {};
-		const type = result.sikbType || result.type || "";
-		const version = result.sikbVersion || result.version ||
+		const type = result.sikbType || (!result.sikbXml && result.type) || "";
+		const version = result.sikbVersion || (!result.sikbXml && result.version) ||
 			get("imsikb0101:metaData.imsikb0101:version", xml) ||
 			get("imsikb0101:metaData.imsikb0101:version.@_xlink:href", xml) ||
 			get("metaData.version", xml) ||
@@ -1155,6 +1247,9 @@ define(function(require) {
 		createSikbPreviewContext: createSikbPreviewContext,
 		collectBoreholeProfileIntervals: collectBoreholeProfileIntervals,
 		collectBoreholeProfiles: collectBoreholeProfiles,
+		hydrateBoreholeProfile: hydrateBoreholeProfile,
+		profileCollectionCounts: profileCollectionCounts,
+		relatedProfileTargets: relatedProfileTargets,
 		collectLegacySikbPreview: collectLegacySikbPreview,
 		ensureAnalysesByTargetIndex: ensureAnalysesByTargetIndex,
 		resolveCharacteristicTargets: resolveCharacteristicTargets,

@@ -30,12 +30,15 @@ define(function(require) {
 		options = options || {};
 		return {
 			coordinateLabelOf: options.coordinateLabelOf || function() { return ""; },
+			factLabels: options.factLabels || { Laag: "Lagen", Filter: "Filters", Afwerking: "Afwerkingen", Monster: "Monsters" },
 			featureNameOf: options.featureNameOf || featureNameOf,
 			formatDepthCm: options.formatDepthCm || formatDepthCm,
 			inspectObjectFor: options.inspectObjectFor || function(instance, meta) {
 				return instance ? { instance: instance, meta: meta || {} } : null;
 			},
-			profileDataAttrs: options.profileDataAttrs || function() { return ""; }
+			profileDataAttrs: options.profileDataAttrs || function() { return ""; },
+			profileFocusLabel: options.profileFocusLabel || "Meetpunt",
+			profileSourceGuids: options.profileSourceGuids || function() { return []; }
 		};
 	}
 
@@ -92,7 +95,10 @@ define(function(require) {
 			".sikb-profile-card{background:rgba(255,255,255,0.3);border:1px solid #d1d5db;box-shadow:0 1px 2px rgba(15,23,42,0.08);}",
 			".sikb-profile-defs{position:absolute;width:0;height:0;overflow:hidden;}",
 			"svg.sikb-borehole-profile{width:100%;height:auto;display:block;}",
-			".sikb-profile-facts{display:flex;flex-wrap:wrap;gap:8px;padding:8px 10px;border-top:1px solid #e5e7eb;color:#64748b;font-size:11px;}",
+			".sikb-profile-facts{box-sizing:border-box;display:flex;align-items:center;gap:8px;min-width:0;min-height:34px;padding:6px 10px;border-top:1px solid #e5e7eb;color:#64748b;font-size:11px;white-space:nowrap;}",
+			".sikb-profile-focus{flex:0 1 auto;min-width:0;overflow:hidden;border:0;padding:0;background:transparent;color:#111827;font:inherit;font-size:15px;font-weight:700;cursor:pointer;text-align:left;text-overflow:ellipsis;white-space:nowrap;}",
+			".sikb-profile-counts{display:flex;flex:0 0 auto;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto;white-space:nowrap;}",
+			".sikb-profile-counts>span{display:inline-flex;align-items:center;gap:4px;}",
 			".sikb-profile-facts b{color:#111827;}",
 			".sikb-profile-hover-preview .profile-clickable{cursor:pointer;}",
 			".sikb-profile-hover-preview .profile-clickable:hover{fill:#1e40af;color:#1e40af;text-decoration:underline;}",
@@ -225,6 +231,15 @@ define(function(require) {
 			kind: interval.kind
 		});
 	}
+	function sikbSvgElementIdAttrs(registry, instance, index) {
+		const value = instance && (instance["@_gml:id"] || instance["@gml:id"] || instance["gml:id"]);
+		const guid = /^_?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(String(value || ""));
+		if(!guid) return "";
+		const base = "sikb-element-" + guid[1].toLowerCase() + "-" + index;
+		const used = registry && (registry.svgIds || (registry.svgIds = Object.create(null)));
+		const count = used ? (used[base] = (used[base] || 0) + 1) : 1;
+		return sf(" id='%s' data-sikb-gml-id='%s'", base + (count > 1 ? "-" + count : ""), guid[1].toLowerCase());
+	}
 
 	function renderSvgTextLines(x, y, lines, className, lineHeight, attrs) {
 		return sf("<text x='%s' y='%s' class='%H'%s>%s</text>", x, y, className || "", attrs || "",
@@ -315,7 +330,8 @@ define(function(require) {
 					x1, yTop.toFixed(1), x2, textY.toFixed(1)) : "",
 				sf("<line x1='%s' y1='%s' x2='%s' y2='%s' class='profile-leader'/>",
 					textY !== yTop ? x2 : x1, textY.toFixed(1), labelRightX, textY.toFixed(1)),
-				renderSvgTextLines(labelX, textY + 10, lines, "profile-description profile-clickable", 11, layerAttrs),
+				renderSvgTextLines(labelX, textY + 10, lines, "profile-description profile-clickable", 11,
+					layerAttrs + sikbSvgElementIdAttrs(registry, interval.target, index)),
 				sf("<text x='%s' y='%s' class='profile-right-depth'>%H</text>",
 					labelRightX + 6, textY + 2, compactDepthLabel(interval.upper)),
 				layerIndex === layers.length - 1 ? sf("<text x='%s' y='%s' class='profile-right-depth'>%H</text>",
@@ -350,7 +366,8 @@ define(function(require) {
 			return [
 				sf("<rect x='%s' y='%s' width='%s' height='%s' fill='%s' class='profile-layer-fill profile-clickable-shape'%s/>",
 					profileX, y.toFixed(1), profileW, h.toFixed(1), intervalFillFor(interval, patternScope || index),
-					sikbIntervalInstanceAttrs(registry, interval, reportProfileDescriptionFor(interval))),
+					sikbIntervalInstanceAttrs(registry, interval, reportProfileDescriptionFor(interval)) +
+					sikbSvgElementIdAttrs(registry, interval.target, index)),
 				sf("<line x1='%s' y1='%s' x2='%s' y2='%s' class='profile-layer-line'/>",
 					profileX, (y + h).toFixed(1), profileX + profileW, (y + h).toFixed(1))
 			].join("");
@@ -381,7 +398,8 @@ define(function(require) {
 			const fill = /grind|zand|sand/i.test(interval.label || interval.material || "") ? "#cc9900" : "#8c8c8c";
 			return sf("<rect x='%s' y='%s' width='10' height='%s' fill='%s' class='profile-finishing profile-clickable-shape'%s/>",
 				filterX - 14, y.toFixed(1), h.toFixed(1), fill,
-				sikbIntervalInstanceAttrs(registry, interval, interval.label || "Afwerking"));
+				sikbIntervalInstanceAttrs(registry, interval, interval.label || "Afwerking") +
+				sikbSvgElementIdAttrs(registry, interval.target, index));
 		}).join("");
 		const filtersSvg = filters.map((interval, filterIndex) => {
 			const x = filterX - filterIndex * (filterW + 3);
@@ -394,12 +412,14 @@ define(function(require) {
 			return [
 				sf("<text x='%s' y='%s' class='profile-filter-name profile-clickable'%s>%H</text>",
 					x + filterW / 2, margin.top - 20 - filterIndex * 13,
-					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Filter"), filterIndex + 1),
+						sikbIntervalInstanceAttrs(registry, interval, interval.label || "Filter") +
+						sikbSvgElementIdAttrs(registry, interval.target, index), filterIndex + 1),
 				sf("<rect x='%s' y='%s' width='%s' height='%s' class='profile-filter-pipe'/>",
 					x + filterW / 3, margin.top, filterW / 3, y + h - margin.top),
 				sf("<rect x='%s' y='%s' width='%s' height='%s' class='profile-filter-screen profile-clickable-shape'%s/>",
 					x, y.toFixed(1), filterW, h.toFixed(1),
-					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Filter")),
+					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Filter") +
+					sikbSvgElementIdAttrs(registry, interval.target, index)),
 				sf("<line x1='%s' y1='%s' x2='%s' y2='%s' class='profile-filter-dash'/>",
 					x + filterW / 3, y.toFixed(1), x + filterW / 3, y + h),
 				sf("<line x1='%s' y1='%s' x2='%s' y2='%s' class='profile-filter-dash'/>",
@@ -424,16 +444,21 @@ define(function(require) {
 			return [
 				sf("<rect x='%s' y='%s' width='%s' height='%s' rx='4' ry='4' class='profile-sample profile-clickable-shape'%s/>",
 					x, y.toFixed(1), sampleW, h.toFixed(1),
-					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Monster")),
+					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Monster") +
+					sikbSvgElementIdAttrs(registry, interval.target, index)),
 				sf("<text x='%s' y='%s' class='profile-sample-label profile-clickable'%s>%H</text>",
 					x + sampleW / 2, y + Math.min(h - 5, 15),
-					sikbIntervalInstanceAttrs(registry, interval, interval.label || "Monster"), label || sampleIndex + 1)
+						sikbIntervalInstanceAttrs(registry, interval, interval.label || "Monster") +
+						sikbSvgElementIdAttrs(registry, interval.target, index), label || sampleIndex + 1)
 			].join("");
 		}).join("");
 		return [
 			sf("<svg class='sikb-borehole-profile' viewBox='0 0 %s %s' role='img' aria-label='%H'>", width, height, profile.name),
+			options.profileSourceGuids(profile).map(guid =>
+				sf("<g id='sikb-source-%H-%d' data-source-id='%H' aria-hidden='true'></g>", guid, index, guid)).join(""),
 			sf("<text x='%s' y='30' class='profile-title profile-clickable'%s>%H</text>",
-				profileX + profileW / 2, sikbInstanceAttrs(registry, profile.borehole, profile.name), profile.name),
+				profileX + profileW / 2, sikbInstanceAttrs(registry, profile.borehole, profile.name) +
+				sikbSvgElementIdAttrs(registry, profile.borehole, index), profile.name),
 			sf("<text x='%s' y='%s' class='profile-axis-title'>cm tov maaiveld</text>", labelRightX, margin.top - 6),
 			ticksSvg,
 			sf("<line x1='%s' y1='%s' x2='%s' y2='%s' class='profile-axis'/>", axisX, margin.top, axisX, margin.top + chartHeight),
@@ -458,15 +483,18 @@ define(function(require) {
 		options = defaultOptions(options);
 		const counts = profileCountsOf(profile);
 		const facts = [
-			["Lagen", counts.Laag],
-			["Filters", counts.Filter],
-			["Afwerkingen", counts.Afwerking],
-			["Monsters", counts.Monster]
-		].filter(fact => fact[1]).map(fact => sf("<span>%H <b>%d</b></span>", fact[0], fact[1])).join("");
+			[options.factLabels.Laag, "bars", counts.Laag],
+			[options.factLabels.Filter, "filter", counts.Filter],
+			[options.factLabels.Afwerking, "wrench", counts.Afwerking],
+			[options.factLabels.Monster, "flask", counts.Monster]
+		].filter(fact => fact[2]).map(fact => sf(
+			"<span title='%H' aria-label='%H: %d'><i class='fa fa-%H' aria-hidden='true'></i><b>%d</b></span>",
+			fact[0], fact[0], fact[2], fact[1], fact[2])).join("");
 		return sf("<div class='sikb-profile-card' %s>%s%s</div>",
 			options.profileDataAttrs(profile, index),
 			renderBoreholeProfileSvg(profile, index, patternScope, registry, options),
-			facts ? sf("<div class='sikb-profile-facts'>%s</div>", facts) : "");
+			sf("<div class='sikb-profile-facts'><button type='button' class='sikb-profile-focus' data-sikb-profile-focus='%d' title='%H %H'>%H</button><span class='sikb-profile-counts'>%s</span></div>",
+				index, options.profileFocusLabel, profile.name, profile.name, facts));
 	}
 	function renderProfileLegend(descriptionNorm, profiles) {
 		const items = [

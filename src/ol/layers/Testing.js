@@ -294,6 +294,16 @@ define(function(require) {
 
 		return layerKeyForInfo(info) + "/toetsing/" + (Object.keys(keys).sort().join("+") || "current");
 	};
+	const testingDocumentUrisForItems = (items) => {
+		const uris = {};
+		(items || []).forEach(item => {
+			const doc = item && item.testingEntry && item.testingEntry.document || {};
+			const info = doc.info || {};
+			const uri = info.uri || info.id || doc.result && (doc.result.uri || doc.result.id);
+			if(uri) uris[uri] = true;
+		});
+		return Object.keys(uris).sort();
+	};
 	const removeLayerFromCollection = (collection, layer) => {
 		if(!collection || !layer) return false;
 		const items = collection.getArray instanceof Function ? collection.getArray().slice() : [];
@@ -335,6 +345,7 @@ define(function(require) {
 		const created = createLayerForItems(items);
 		const parent = opts.parent;
 		const key = opts.key || testingLayerKeyForItems(layerInfo, items);
+		const documentUris = testingDocumentUrisForItems(items);
 		const defaultDepth = created.depthItems.filter(depth => depth.key === "bovengrond")[0] || created.depthItems[0];
 
 		cleanupLegacyTestingNodes(parent, map, key);
@@ -365,7 +376,11 @@ define(function(require) {
 				checked: true,
 				root: parent ? undefined : { key: "Documenten", name: "Documenten", expanded: true },
 				path: parent ? undefined : documentPathForInfo(layerInfo),
-				document: layerInfo
+				document: layerInfo,
+				workspace: {
+					layerType: "testing",
+					documentUris: documentUris
+				}
 			}
 		});
 
