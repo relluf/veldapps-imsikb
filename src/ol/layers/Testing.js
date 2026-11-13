@@ -6,15 +6,18 @@ define(function(require) {
 
 	const featureNameOf = Common.featureNameOf;
 	const objectKeyOf = Common.objectKeyOf;
+	const sourceSamplesCache = new WeakMap();
 
 	const sourceSampleEntriesOf = doc => {
 		const xml = Common.xmlOfResult(doc && doc.result || doc);
 		if(!xml) return [];
-
-		return Sample.collectAnalysisSampleLayers(xml).map(entry => {
-			entry.document = doc;
-			return entry;
-		});
+		const cacheable = typeof xml === "object" || typeof xml === "function";
+		let entries = cacheable && sourceSamplesCache.get(xml);
+		if(!entries) {
+			entries = Sample.collectAnalysisSampleLayers(xml);
+			if(cacheable) sourceSamplesCache.set(xml, entries);
+		}
+		return entries.map(entry => Object.assign({}, entry, { document: doc }));
 	};
 	const sourceSampleEntriesForDocs = docs => (docs || [])
 		.map(sourceSampleEntriesOf)

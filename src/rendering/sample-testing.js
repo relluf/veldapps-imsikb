@@ -136,18 +136,24 @@ define(function() {
 
 	function renderAnalysisDetails(row, options) {
 		const analyses = row.analyses || [];
-		const instanceAttrs = options && options.instanceAttrs || function() { return ""; };
-		const items = analyses.map(analysis => sf("<li%s><span>%H</span><b>%H</b></li>",
-			instanceAttrs(analysis.instance, analysis.label || "Analyse", { type: "Analysis" }),
-			analysis.label || "Analyse",
-			analysis.value || "")).join("");
-		if(!items) return "";
-
+		const count = row.analysisCount === undefined ? analyses.length : row.analysisCount;
+		if(!count) return "";
+		const lazy = options && options.lazyAnalyses;
+		const items = lazy ? "" : renderAnalysisItems(analyses, options);
 		return [
-			sf("<details class='sample-testing-details sample-testing-analysis'><summary>%d analyses</summary>", analyses.length),
+			sf("<details class='sample-testing-details sample-testing-analysis'%s><summary>%d analyses</summary>",
+				lazy ? sf(" data-sikb-analysis-index='%d'", row.analysisIndex) : "", count),
 				sf("<ul>%s</ul>", items),
 			"</details>"
 		].join("");
+	}
+
+	function renderAnalysisItems(analyses, options) {
+		const instanceAttrs = options && options.instanceAttrs || function() { return ""; };
+		return (analyses || []).map(analysis => sf("<li%s><span>%H</span><b>%H</b></li>",
+			instanceAttrs(analysis.instance, analysis.label || "Analyse", { type: "Analysis" }),
+			analysis.label || "Analyse",
+			analysis.value || "")).join("");
 	}
 
 	function renderReportResults(viewModel, options) {
@@ -223,6 +229,7 @@ define(function() {
 	}
 
 	return {
+		renderAnalysisItems: renderAnalysisItems,
 		renderBadgeItems: renderBadgeItems,
 		renderDetails: renderDetails,
 		renderFilterControls: renderFilterControls,

@@ -96,12 +96,12 @@ define(function(require) {
 		let count = 0;
 		if(!resolveGmlId) return count;
 
-		seen = seen || [];
+		seen = seen || new Set();
 		if(obj instanceof Array) {
 			obj.forEach(value => count += resolveExternalXlinks(value, resolveGmlId, stats, seen));
 		} else if(obj && typeof obj === "object") {
-			if(seen.indexOf(obj) !== -1) return count;
-			seen.push(obj);
+			if(seen.has(obj)) return count;
+			seen.add(obj);
 
 			const href = xlinkHrefOf(obj);
 			if(href && !xlinkResolvedTargetsOf(obj).length) {
@@ -165,6 +165,45 @@ define(function(require) {
 		"imsikb0101:TestingConclusion",
 		"TestingConclusion"
 	];
+	const observationIndexByRoot = new WeakMap();
+	const collectObservationCandidates = root => {
+		const analyses = [];
+		const conclusions = [];
+		const seenNodes = new WeakSet();
+		const seenAnalyses = new Set();
+		const seenConclusions = new Set();
+		const add = (values, seen, value, normalize) => arrX(value).forEach(item => {
+			const observation = normalize(item);
+			if(observation && !seen.has(observation)) {
+				seen.add(observation);
+				values.push(observation);
+			}
+		});
+		const visit = value => {
+			if(!value || typeof value !== "object" || seenNodes.has(value)) return;
+			seenNodes.add(value);
+			if(value instanceof Array) return value.forEach(visit);
+			Object.keys(value).forEach(key => {
+				const child = value[key];
+				if(ANALYSIS_OBSERVATION_KEYS.indexOf(key) !== -1)
+					add(analyses, seenAnalyses, child, asAnalysisObservation);
+				if(TESTING_CONCLUSION_KEYS.indexOf(key) !== -1)
+					add(conclusions, seenConclusions, child, asTestingConclusion);
+				visit(child);
+			});
+		};
+		visit(root);
+		return { analyses: analyses, conclusions: conclusions, references: new WeakMap() };
+	};
+	const observationIndexFor = root => {
+		if(!root || typeof root !== "object") return collectObservationCandidates(root);
+		let index = observationIndexByRoot.get(root);
+		if(!index) {
+			index = collectObservationCandidates(root);
+			observationIndexByRoot.set(root, index);
+		}
+		return index;
+	};
 	const featureOfInterestValuesOf = observation => arrX(get("om:featureOfInterest", observation) || get("featureOfInterest", observation));
 	const featureOfInterestRefsOf = observation => uniqueObjects(featureOfInterestValuesOf(observation)
 		.map(value => [normalizedReference(value)]
@@ -172,6 +211,25 @@ define(function(require) {
 			.concat(xlinkResolvedTargetsOf(value).map(idKeysOf).reduce((all, keys) => all.concat(keys), [])))
 		.reduce((all, refs) => all.concat(refs), [])
 		.filter(Boolean));
+	const sampleReferenceKey = value => String(value).replace(/^#/, "").replace(/^_/, "");
+	const observationsBySampleOf = observationIndex => {
+		if(observationIndex.bySample) return observationIndex.bySample;
+		const bySample = {
+			analyses: Object.create(null),
+			conclusions: Object.create(null)
+		};
+		["analyses", "conclusions"].forEach(type => {
+			observationIndex[type].forEach(observation => {
+				const refs = featureOfInterestRefsOf(observation);
+				observationIndex.references.set(observation, refs);
+				new Set(refs.map(sampleReferenceKey)).forEach(key => {
+					(bySample[type][key] || (bySample[type][key] = [])).push(observation);
+				});
+			});
+		});
+		observationIndex.bySample = bySample;
+		return bySample;
+	};
 	const sampleReferenceIndexOf = sample => {
 		const index = {};
 
@@ -180,16 +238,23 @@ define(function(require) {
 	};
 	const observationReferencesSample = (observation, sampleIndex) => featureOfInterestRefsOf(observation)
 		.some(ref => lookupRegisteredReference(sampleIndex, ref));
-	const observationsForSample = (xml, sample, keys, normalize) => {
+	const observationsForSample = (xml, sample, keys, normalize, observationIndex) => {
+		if(observationIndex) {
+			const type = keys === ANALYSIS_OBSERVATION_KEYS ? "analyses" : "conclusions";
+			const index = observationsBySampleOf(observationIndex)[type];
+			const found = new Set();
+			idKeysOf(sample).forEach(key => (index[sampleReferenceKey(key)] || [])
+				.forEach(observation => found.add(observation)));
+			return Array.from(found);
+		}
 		const sampleIndex = sampleReferenceIndexOf(sample);
-		const root = Common.xmlOfResult(xml);
+		const candidates = collectObjectsForKeys(Common.xmlOfResult(xml), keys).map(normalize || (value => value));
 
-		return uniqueObjects(collectObjectsForKeys(root, keys)
-			.map(normalize || (value => value))
+		return uniqueObjects(candidates
 			.filter(Boolean)
 			.filter(observation => observationReferencesSample(observation, sampleIndex)));
 	};
-	const analysisObservationsForSample = (xml, sample) => observationsForSample(xml, sample, ANALYSIS_OBSERVATION_KEYS, asAnalysisObservation)
+	const analysisObservationsForSample = (xml, sample, observationIndex) => observationsForSample(xml, sample, ANALYSIS_OBSERVATION_KEYS, asAnalysisObservation, observationIndex)
 		.filter(gmlIdOf);
 
 	const testingConclusionsOf = obj => {
@@ -198,9 +263,9 @@ define(function(require) {
 
 		return conclusions.length ? conclusions : uniqueObjects(collectObjectsForKeys(obj, TESTING_CONCLUSION_KEYS).map(asTestingConclusion));
 	};
-	const testingConclusionsForSample = (xml, sample) => {
+	const testingConclusionsForSample = (xml, sample, observationIndex) => {
 		const direct = testingConclusionsOf(sample);
-		const byFeatureOfInterest = observationsForSample(xml, sample, TESTING_CONCLUSION_KEYS, asTestingConclusion);
+		const byFeatureOfInterest = observationsForSample(xml, sample, TESTING_CONCLUSION_KEYS, asTestingConclusion, observationIndex);
 
 		return uniqueObjects(direct.concat(byFeatureOfInterest));
 	};
@@ -243,12 +308,14 @@ define(function(require) {
 		.filter(isTestingConclusionJudgementContext);
 	const linkTestingConclusionToCalculatedAnalyses = (conclusion, analysisIndex) => {
 		const analyses = [];
+		const seen = new Set();
 
 		observationContextsOfTestingConclusion(conclusion).forEach(context => {
 			relatedObservationTargetsOfObservationContext(context).forEach(ref => {
 				const analysis = lookupRegisteredReference(analysisIndex, ref);
 
-				if(analysis && analyses.indexOf(analysis) === -1) {
+				if(analysis && !seen.has(analysis)) {
+					seen.add(analysis);
 					analysis["imsikb0101:testingConclusion"] = conclusion;
 					analyses.push(analysis);
 				}
@@ -262,19 +329,24 @@ define(function(require) {
 		conclusions = conclusions || entries.map(entry => entry.testingConclusion).filter(Boolean);
 
 		const analysisIndex = calculatedAnalysisIndexOfEntries(entries, analyses);
-
+		const seen = new Set();
 		return conclusions
 			.map(conclusion => linkTestingConclusionToCalculatedAnalyses(conclusion, analysisIndex))
 			.reduce((all, analyses) => all.concat(analyses), [])
-			.filter((analysis, index, arr) => arr.indexOf(analysis) === index);
+			.filter(analysis => {
+				if(seen.has(analysis)) return false;
+				seen.add(analysis);
+				return true;
+			});
 	};
 
 	const toetsoordeelOfConclusion = conclusion => {
 		const values = [
 			get("om:result.imsikb0101:ClassifiedResult.imsikb0101:classifiedResult", conclusion),
 			get("om:result.imsikb0101:ClassifiedResult.classifiedResult", conclusion),
+			get("om:result.immetingen:classifiedResult", conclusion),
 			get("om:result.classifiedResult", conclusion)
-		].concat(collectValuesForKeys(conclusion, ["imsikb0101:classifiedResult", "classifiedResult"]));
+		].concat(collectValuesForKeys(conclusion, ["imsikb0101:classifiedResult", "immetingen:classifiedResult", "classifiedResult"]));
 
 		return values.map(value => lookupCode(Toetsoordelen, value)).filter(Boolean)[0];
 	};
@@ -486,16 +558,19 @@ define(function(require) {
 		doc.info && (doc.info.name || doc.info.uri) ||
 		doc.result && (doc.result.name || doc.result.uri)
 	) || "Toetsing";
-	const testingEntriesOf = doc => {
+	const testingEntriesOf = (doc, opts) => {
+		opts = opts || {};
 		const xml = Common.xmlOfResult(doc && doc.result || doc);
 		const fallback = documentFallbackName(doc);
 
 		if(!xml) return [];
+		const observationIndex = opts.observationIndex || observationIndexFor(xml);
 
-		return collectObjectsForKeys(xml, ["immetingen:Sample", "imsikb0101:Sample", "Sample"]).map(sample => {
+		return (opts.samples || collectObjectsForKeys(xml, ["immetingen:Sample", "imsikb0101:Sample", "Sample"]))
+			.filter(sample => !opts.samplePredicate || opts.samplePredicate(sample)).map(sample => {
 			const entries = sampleRelatedObservationEntriesOf(sample);
-			const conclusions = testingConclusionsForSample(xml, sample);
-			const sampleAnalyses = analysisObservationsForSample(xml, sample);
+			const conclusions = testingConclusionsForSample(xml, sample, observationIndex);
+			const sampleAnalyses = analysisObservationsForSample(xml, sample, observationIndex);
 			const calculatedAnalyses = linkTestingConclusionsToCalculatedAnalyses(sample, conclusions, entries, sampleAnalyses);
 			const toetsoordelen = uniqueObjects(conclusions.map(toetsoordeelOfConclusion).filter(Boolean));
 			const informativeConclusions = informativeConclusionsOf(conclusions);
@@ -560,6 +635,112 @@ define(function(require) {
 
 		return items;
 	};
+	const linkTestingConclusionsToSourceAnalyses = (sourceResult, testingResult) => {
+		const sourceXml = Common.xmlOfResult(sourceResult);
+		const testingXml = Common.xmlOfResult(testingResult);
+		const sourceSamples = sourceXml ? collectObjectsForKeys(sourceXml, ["immetingen:Sample", "imsikb0101:Sample", "Sample"]) : [];
+		const sourceAnalyses = sourceXml ? collectObjectsForKeys(sourceXml, ["immetingen:Analysis", "imsikb0101:Analysis", "Analysis"]) : [];
+		const calculatedAnalyses = testingXml ? collectObjectsForKeys(testingXml, ["immetingen:CalculatedAnalysis", "CalculatedAnalysis"]) : [];
+		const conclusions = testingXml ? collectObjectsForKeys(testingXml, TESTING_CONCLUSION_KEYS).map(asTestingConclusion).filter(Boolean) : [];
+		const sourceIndex = {};
+		const sampleIndex = {};
+		const calculatedIndex = {};
+		const bySource = new Map();
+		const bySample = new Map();
+		const missingCalculatedRefs = new Set();
+		const missingSourceRefs = new Set();
+		const missingResultSampleRefs = new Set();
+		let links = 0;
+
+		const duplicateSourceIds = new Set();
+		const duplicateSampleIds = new Set();
+		const duplicateCalculatedIds = new Set();
+		const registerUnique = (items, index, duplicates) => {
+			const grouped = new Map();
+			items.forEach(item => {
+				const id = gmlIdOf(item);
+				if(!id) return;
+				const key = String(id).replace(/^#?_?/, "");
+				const group = grouped.get(key) || [];
+				group.push(item);
+				grouped.set(key, group);
+			});
+			grouped.forEach((group, key) => {
+				if(group.length > 1) {
+					duplicates.add(key);
+					return;
+				}
+				registerLookupKey(index, gmlIdOf(group[0]), group[0]);
+			});
+		};
+		registerUnique(sourceAnalyses, sourceIndex, duplicateSourceIds);
+		registerUnique(sourceSamples, sampleIndex, duplicateSampleIds);
+		registerUnique(calculatedAnalyses, calculatedIndex, duplicateCalculatedIds);
+		conclusions.forEach(conclusion => {
+			const contexts = observationContextsOfTestingConclusion(conclusion);
+			if(!contexts.length) {
+				const refs = featureOfInterestRefsOf(conclusion);
+				if(!refs.length) missingResultSampleRefs.add(gmlIdOf(conclusion) || "onbekende conclusie");
+				refs.forEach(ref => {
+					const sample = lookupRegisteredReference(sampleIndex, ref);
+					if(!sample) {
+						missingResultSampleRefs.add(ref);
+						return;
+					}
+					let entry = bySample.get(sample);
+					if(!entry) {
+						entry = { sourceSample: sample, conclusions: [] };
+						bySample.set(sample, entry);
+					}
+					if(entry.conclusions.indexOf(conclusion) === -1) entry.conclusions.push(conclusion);
+				});
+			}
+			contexts.forEach(context => relatedObservationTargetsOfObservationContext(context).forEach(ref => {
+				const calculatedAnalysis = lookupRegisteredReference(calculatedIndex, ref);
+				if(!calculatedAnalysis) {
+					missingCalculatedRefs.add(ref);
+					return;
+				}
+				observationContextValuesOf(calculatedAnalysis).forEach(analysisContext => {
+					const role = relatedObservationRoleOfObservationContext(analysisContext);
+					if(!/RelatedObservationRollen:id:1(?:\b|$)/i.test(role)) return;
+					relatedObservationTargetsOfObservationContext(analysisContext).forEach(sourceRef => {
+						const sourceAnalysis = lookupRegisteredReference(sourceIndex, sourceRef);
+						if(!sourceAnalysis) {
+							missingSourceRefs.add(sourceRef);
+							return;
+						}
+						let entry = bySource.get(sourceAnalysis);
+						if(!entry) {
+							entry = { sourceAnalysis: sourceAnalysis, calculatedAnalyses: [], conclusions: [] };
+							bySource.set(sourceAnalysis, entry);
+						}
+						if(entry.calculatedAnalyses.indexOf(calculatedAnalysis) === -1) entry.calculatedAnalyses.push(calculatedAnalysis);
+						if(entry.conclusions.indexOf(conclusion) === -1) {
+							entry.conclusions.push(conclusion);
+							links++;
+						}
+					});
+				});
+			}));
+		});
+		return {
+			bySource: bySource,
+			bySample: bySample,
+			sourceSamples: sourceSamples,
+			sourceAnalyses: sourceAnalyses,
+			calculatedAnalyses: calculatedAnalyses,
+			conclusions: conclusions,
+			links: links,
+			missingCalculatedRefs: Array.from(missingCalculatedRefs),
+			missingSourceRefs: Array.from(missingSourceRefs),
+			missingResultSampleRefs: Array.from(missingResultSampleRefs),
+			duplicateSourceIds: Array.from(duplicateSourceIds),
+			duplicateSampleIds: Array.from(duplicateSampleIds),
+			duplicateCalculatedIds: Array.from(duplicateCalculatedIds)
+		};
+	};
+
 	const missingAnalysisRefsForConclusion = (conclusion, analysisIndex) => observationContextsOfTestingConclusion(conclusion)
 		.map(relatedObservationTargetsOfObservationContext)
 		.reduce((all, refs) => all.concat(refs), [])
@@ -576,27 +757,38 @@ define(function(require) {
 	const linkTestingObservations = (xml, opts) => {
 		const root = Common.xmlOfResult(xml);
 		const stats = { samples: 0, conclusions: 0, links: 0, missingAnalysisRefs: [], relatedObservations: [], externalXlinks: 0 };
+		const seenMissingRefs = new Set();
+		const seenRelatedObservations = new Set();
 
 		opts = opts || {};
-		resolveExternalXlinks(root, opts.resolveGmlId, stats);
-		collectObjectsForKeys(root, ["immetingen:Sample", "imsikb0101:Sample", "Sample"]).forEach(sample => {
+		const resolved = resolveExternalXlinks(root, opts.resolveGmlId, stats);
+		const observationIndex = opts.observationIndex || observationIndexFor(root);
+		if(resolved) {
+			observationIndex.references = new WeakMap();
+			observationIndex.bySample = null;
+		}
+		opts.observationIndex = observationIndex;
+		(opts.samples || collectObjectsForKeys(root, ["immetingen:Sample", "imsikb0101:Sample", "Sample"]))
+			.filter(sample => !opts.samplePredicate || opts.samplePredicate(sample)).forEach(sample => {
 			const entries = sampleRelatedObservationEntriesOf(sample);
-			const conclusions = testingConclusionsForSample(xml, sample);
+			const conclusions = testingConclusionsForSample(xml, sample, observationIndex);
 			if(!conclusions.length) return;
 
 			stats.samples++;
 			stats.conclusions += conclusions.length;
 
-			const sampleAnalyses = analysisObservationsForSample(xml, sample);
+			const sampleAnalyses = analysisObservationsForSample(xml, sample, observationIndex);
 			const analyses = linkTestingConclusionsToCalculatedAnalyses(sample, conclusions, entries, sampleAnalyses);
 			stats.links += analyses.length;
 			missingAnalysisRefsOf(conclusions, entries, sampleAnalyses).forEach(ref => {
-				if(stats.missingAnalysisRefs.indexOf(ref) === -1) {
+				if(!seenMissingRefs.has(ref)) {
+					seenMissingRefs.add(ref);
 					stats.missingAnalysisRefs.push(ref);
 				}
 			});
 			analyses.forEach(analysis => {
-				if(stats.relatedObservations.indexOf(analysis) === -1) {
+				if(!seenRelatedObservations.has(analysis)) {
+					seenRelatedObservations.add(analysis);
 					stats.relatedObservations.push(analysis);
 				}
 			});
@@ -607,7 +799,7 @@ define(function(require) {
 	const isTestingResult = result => {
 		const xml = Common.xmlOfResult(result);
 
-		return !!(xml && testingConclusionsOf(xml).length);
+		return !!(xml && observationIndexFor(xml).conclusions.length);
 	};
 
 	return {
@@ -654,6 +846,7 @@ define(function(require) {
 		testingEntriesOf,
 		matchTestingEntries,
 		linkTestingObservations,
+		linkTestingConclusionsToSourceAnalyses,
 		isTestingResult
 	};
 });

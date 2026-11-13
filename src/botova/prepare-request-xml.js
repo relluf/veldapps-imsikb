@@ -3,6 +3,7 @@ define(function() {
 	const IMMETINGEN = "http://www.sikb.nl/immetingen";
 	const OM = "http://www.opengis.net/om/2.0";
 	const SAM = "http://www.opengis.net/sampling/2.0";
+	const SPEC = "http://www.opengis.net/samplingSpecimen/2.0";
 	const GML = "http://www.opengis.net/gml/3.2";
 	const XLINK = "http://www.w3.org/1999/xlink";
 	const XSI = "http://www.w3.org/2001/XMLSchema-instance";
@@ -32,6 +33,25 @@ define(function() {
 		return true;
 	}
 
+	function isFieldSample(sample) {
+		const type = descendants(sample, SPEC, "specimenType")[0] ||
+			descendants(sample, IMSIKB, "specimenType")[0];
+		const value = type && (type.getAttributeNS(XLINK, "href") || type.textContent.trim()) || "";
+		return /(?:^|:)id:1$/i.test(value) || /^veldmonster$/i.test(value);
+	}
+	function removeFieldSamples(samples) {
+		let removed = 0;
+		samples.forEach(sample => {
+			if(!isFieldSample(sample)) return;
+			const member = sample.parentNode;
+			if(member && member.namespaceURI === IMSIKB && member.localName === "featureMember") {
+				member.parentNode.removeChild(member);
+				removed++;
+			}
+		});
+		return removed;
+	}
+
 	function prepare(xml, parser, serializer) {
 		parser = parser || new DOMParser();
 		serializer = serializer || new XMLSerializer();
@@ -46,17 +66,33 @@ define(function() {
 		const metadata = directChild(root, IMSIKB, "metaData");
 		const version = metadata && directChild(metadata, IMSIKB, "version");
 		const versionText = version && version.textContent.trim();
-		if(!/^(?:13\.[0-5]|14\.[3-9])\.0$/.test(versionText || "")) {
+		if(!/^(?:(?:13\.[0-5]|14\.[3-9])\.0|15\.0(?:\.0)?)$/.test(versionText || "")) {
 			throw new Error("BoToVa ondersteunt deze SIKB-versie niet: " + (versionText || "onbekend") + ".");
 		}
-
-		const stats = { removedOtherFeatures: 0, removedAnalyses: 0, removedInvalidAnalyses: 0,
-			removedDanglingReferences: 0, addedLimitSymbols: 0, addedAlphanumericValues: 0 };
+		const stats = { updatedDataflow: 0, removedOtherFeatures: 0, removedFieldSamples: 0,
+			removedAnalyses: 0, removedInvalidAnalyses: 0, removedDanglingReferences: 0,
+			addedLimitSymbols: 0, addedAlphanumericValues: 0 };
+		const requestDataflow = "urn:imsikb0101:DatastroomType:id:7";
+		let dataflow = directChild(metadata, IMSIKB, "dataflow");
+		if(!dataflow) {
+			const name = (version.prefix ? version.prefix + ":" : "") + "dataflow";
+			dataflow = document.createElementNS(IMSIKB, name);
+			metadata.insertBefore(dataflow, version.nextSibling);
+		}
+		if(dataflow.textContent.trim() !== requestDataflow) {
+			dataflow.textContent = requestDataflow;
+			stats.updatedDataflow = 1;
+		}
+		const modernResult = versionText.indexOf("14.") === 0 || versionText.indexOf("15.") === 0;
 		const originalFeatureIds = Object.create(null);
 		Array.prototype.slice.call(root.childNodes).forEach(member => {
 			if(member.nodeType !== 1 || member.namespaceURI !== IMSIKB || member.localName !== "featureMember") return;
 			const feature = Array.prototype.find.call(member.childNodes, node => node.nodeType === 1);
 			const id = feature && feature.getAttributeNS(GML, "id");
+			if(id) originalFeatureIds[id] = true;
+		});
+		descendants(root, IMMETINGEN, "Analysis").forEach(analysis => {
+			const id = analysis.getAttributeNS(GML, "id");
 			if(id) originalFeatureIds[id] = true;
 		});
 		Array.prototype.slice.call(root.childNodes).forEach(member => {
@@ -76,29 +112,44 @@ define(function() {
 		if(!samples.length) throw new Error("Geen analysemonsters (Sample) gevonden voor BoToVa.");
 		const sampleAnalysisIds = Object.create(null);
 		const referencesById = Object.create(null);
-		samples.forEach(sample => descendants(sample, SAM, "relatedObservation").forEach(observation => {
-			const href = observation.getAttributeNS(XLINK, "href");
-			if(href && href.charAt(0) === "#") {
-				const id = href.slice(1);
-				sampleAnalysisIds[id] = true;
-				(referencesById[id] || (referencesById[id] = [])).push(observation);
-			}
+		samples.filter(sample => !isFieldSample(sample)).forEach(sample =>
+			descendants(sample, SAM, "relatedObservation").forEach(observation => {
+				const href = observation.getAttributeNS(XLINK, "href");
+				const embedded = directChild(observation, IMMETINGEN, "Analysis");
+				const id = href && href.charAt(0) === "#" ? href.slice(1) :
+					embedded && embedded.getAttributeNS(GML, "id");
+				if(id) {
+					sampleAnalysisIds[id] = true;
+					(referencesById[id] || (referencesById[id] = [])).push(observation);
+				}
 		}));
+		stats.removedFieldSamples = removeFieldSamples(samples);
+		const remainingSamples = descendants(document, IMSIKB, "Sample").length +
+			descendants(document, IMMETINGEN, "Sample").length;
+		if(remainingSamples > 1000) throw new Error("BoToVa accepteert maximaal 1000 monsters per toets; na het weglaten van " +
+			stats.removedFieldSamples + " veldmonsters blijven " + remainingSamples + " monsters over.");
 
 		const omissions = [];
 		let testableAnalyses = 0;
 		descendants(document, IMMETINGEN, "Analysis").forEach(analysis => {
 			const id = analysis.getAttributeNS(GML, "id");
-			const member = analysis.parentNode;
-			if(!member || member.namespaceURI !== IMSIKB || member.localName !== "featureMember") {
-				throw new Error("Analyse " + (id || "zonder ID") + " staat niet in een SIKB featureMember.");
+			const container = analysis.parentNode;
+			const inFeatureMember = container && container.namespaceURI === IMSIKB &&
+				container.localName === "featureMember";
+			const inSample = container && container.namespaceURI === SAM &&
+				container.localName === "relatedObservation";
+			if(!inFeatureMember && !inSample) {
+				throw new Error("Analyse " + (id || "zonder ID") +
+					" staat niet in een SIKB featureMember of Sample-observatie.");
 			}
 			function omit(reason) {
-				member.parentNode.removeChild(member);
+				if(container.parentNode) container.parentNode.removeChild(container);
 				stats.removedAnalyses++;
 				if(reason) {
 					stats.removedInvalidAnalyses++;
-					(referencesById[id] || []).forEach(reference => reference.parentNode.removeChild(reference));
+					(referencesById[id] || []).forEach(reference => {
+						if(reference.parentNode) reference.parentNode.removeChild(reference);
+					});
 				}
 				omissions.push({ id: id || "zonder ID", reason: reason || "niet gekoppeld aan een Sample" });
 			}
@@ -110,7 +161,7 @@ define(function() {
 			const result = directChild(analysis, OM, "result");
 			if(!result) { omit("geen resultaat"); return; }
 			let valueParent = result;
-			if(versionText.indexOf("14.") === 0) {
+			if(modernResult) {
 				if(!analyticResultType(result)) {
 					omit("geen AnalyticResultType voor BoToVa");
 					return;
@@ -118,7 +169,10 @@ define(function() {
 			} else {
 				valueParent = directChild(result, IMMETINGEN, "AnalyticResult");
 				// De 13.x-converter leest alleen AnalyticResult; MeasureResult bevat hier geen toetswaarde.
-				if(!valueParent) return;
+				if(!valueParent) {
+					omit("geen AnalyticResult voor BoToVa");
+					return;
+				}
 			}
 
 			const numeric = directChild(valueParent, IMMETINGEN, "numericValue");
@@ -132,7 +186,7 @@ define(function() {
 				return;
 			}
 			testableAnalyses++;
-			if(versionText.indexOf("14.") === 0) {
+			if(modernResult) {
 				if(addOptional(result, "limitSymbol", ["alphanumericValue", "uncertainty", "limits"])) stats.addedLimitSymbols++;
 				if(addOptional(result, "alphanumericValue", ["uncertainty", "limits"])) stats.addedAlphanumericValues++;
 			}
@@ -143,6 +197,10 @@ define(function() {
 			if(member.nodeType !== 1 || member.namespaceURI !== IMSIKB || member.localName !== "featureMember") return;
 			const feature = Array.prototype.find.call(member.childNodes, node => node.nodeType === 1);
 			const id = feature && feature.getAttributeNS(GML, "id");
+			if(id) retainedFeatureIds[id] = true;
+		});
+		descendants(root, IMMETINGEN, "Analysis").forEach(analysis => {
+			const id = analysis.getAttributeNS(GML, "id");
 			if(id) retainedFeatureIds[id] = true;
 		});
 		Array.prototype.slice.call(root.getElementsByTagName("*")).forEach(element => {
@@ -160,8 +218,8 @@ define(function() {
 			}
 		});
 
-		const changed = stats.removedOtherFeatures + stats.removedAnalyses +
-			stats.removedDanglingReferences + stats.addedLimitSymbols + stats.addedAlphanumericValues;
+		const changed = stats.updatedDataflow + stats.removedOtherFeatures + stats.removedFieldSamples +
+			stats.removedAnalyses + stats.removedDanglingReferences + stats.addedLimitSymbols + stats.addedAlphanumericValues;
 		return { xml: changed ? serializer.serializeToString(document) : xml, version: versionText, stats, omissions };
 	}
 

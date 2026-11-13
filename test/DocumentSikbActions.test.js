@@ -9,6 +9,85 @@ const source = fs.readFileSync(path.resolve(__dirname,
 const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	"../src/ol/layers/Testing.js"), "utf8");
 
+{
+	const start = source.indexOf("function setBotovaTestingNodeLoading(node, active)");
+	const end = source.indexOf("function markBotovaNodeExpandable(node)", start);
+	assert(start >= 0 && end > start);
+	const setLoading = new Function("const botovaLoadingNodeCounts = new WeakMap();\n" +
+		source.slice(start, end) + "\nreturn setBotovaTestingNodeLoading;")();
+	const classes = new Set();
+	const node = {
+		addClass(name) { classes.add(name); },
+		removeClass(name) { classes.delete(name); },
+		getVar() { throw Error("testing must not open the form-wide loading overlay"); }
+	};
+	setLoading(node, true);
+	setLoading(node, true);
+	assert(classes.has("loading"), "the document node keeps its progress indicator");
+	setLoading(node, false);
+	assert(classes.has("loading"), "parallel tests keep the indicator until all are done");
+	setLoading(node, false);
+	assert(!classes.has("loading"), "the indicator clears after the final test");
+}
+
+(async () => {
+	const start = source.indexOf("async function addSikbTestingLayersToMap(");
+	const end = source.indexOf("/* Facet activation and action dispatch */", start);
+	assert(start >= 0 && end > start);
+	const sourceNode = { getParent: () => null };
+	const inputNode = { getParent: () => sourceNode };
+	const resultNode = { getParent: () => inputNode };
+	const siblingNode = { getParent: () => inputNode };
+	const docs = [
+		{ node: sourceNode, root: { name: "source" }, result: { name: "source" }, info: { name: "source.xml" } },
+		{ node: inputNode, root: { name: "input" }, result: { name: "input" }, info: { name: "BoToVa-heen.xml" } },
+		{ node: resultNode, root: { name: "result" }, result: { testing: true }, info: { name: "T101.xml" } },
+		{ node: siblingNode, root: { name: "sibling" }, result: { testing: true }, info: { name: "T104.xml" } }
+	];
+	let currentNode = resultNode;
+	let matched;
+	const dependencies = {
+		nodeForComponent: () => currentNode,
+		parsedSikbDocumentsFor: () => docs,
+		parsedSikbDocumentForNode: node => docs.find(doc => doc.node === node) || null,
+		isSikbTestingResult: result => !!result.testing,
+		nodeContains(parent, node) {
+			while(node) {
+				if(node === parent) return true;
+				node = node.getParent();
+			}
+			return false;
+		},
+		linkSikbTestingDocsForMap: () => ({ links: 0, externalXlinks: 0 }),
+		SikbTestingLayers: {
+			matchTestingItems(testDocs, sourceDocs) {
+				matched = { testDocs, sourceDocs };
+				return [{}];
+			},
+			addToMap: () => 1
+		},
+		enrichSikbTestingItemsWithParentDepthGroups: () => ({ enriched: 0 }),
+		prepareSikbTestingAnalysisLabels: () => ({ named: 0 }),
+		splitSikbTestingItemsByParamGroup: items => items,
+		orderSikbTestingItemsByCodeList: items => items,
+		findDocumentLayerNode: () => null,
+		sikbTestingItemGroupsBySignature: items => [{ signature: "T101", name: "T101", items }],
+		testingLayerKeyForDocs: () => "test-layer",
+		renameSikbTestingLayerNode: () => {},
+		yieldSikbPreviewPaint: () => Promise.resolve()
+	};
+	const add = new Function(...Object.keys(dependencies),
+		source.slice(start, end) + "\nreturn addSikbTestingLayersToMap;")(...Object.values(dependencies));
+	const action = { up: () => docs.find(doc => doc.node === currentNode).root };
+	const OL = { qs: () => ({}), vars: () => ({}), udown: () => null };
+	assert.equal(await add(OL, action, docs[2].result, docs[2].info), 1);
+	assert.deepEqual(matched.testDocs, docs.slice(2), "both result nodes remain available for mapping");
+	assert.deepEqual(matched.sourceDocs, [docs[0]], "nested result nodes use the original XML geometry source");
+	currentNode = inputNode;
+	assert.equal(await add(OL, action, docs[1].result, docs[1].info), 1);
+	assert.deepEqual(matched.sourceDocs, [docs[0]], "the BoToVa-heen node also uses its original source");
+})().catch(error => { console.error(error); process.exitCode = 1; });
+
 assert.match(source,
 	/\[\("#popup-document-actions"\), \[[\s\S]*\("import-sikb-onderzoek-menu-item"\)[\s\S]*action: "import-sikb-onderzoek"/,
 	"SIKB should add its import action to the shared document actions menu");
@@ -124,6 +203,7 @@ assert.match(source,
 	const definitionRange = { start: { row: 10, column: 24 }, end: { row: 10, column: 77 } };
 	let hasDefinition = true;
 	const editor = {
+		selection: { setRange(range) { calls.push(["setRange", range]); } },
 		find(search, options) {
 			calls.push(["find", search, options]);
 			return options.regExp && hasDefinition ? definitionRange : null;
@@ -161,8 +241,8 @@ assert.match(source,
 		"een xlink:href is geen ID-definitie");
 	assert.deepEqual(calls.slice(3), [
 		["find", guid, { wrap: true, caseSensitive: false, wholeWord: false, regExp: false }],
-		["execCommand", "find"], ["revealRange", definitionRange]
-	], "de GUID blijft in de zoekbalk terwijl de editor naar de definitie springt");
+		["execCommand", "find"], ["setRange", definitionRange], ["revealRange", definitionRange]
+	], "de GUID blijft in de zoekbalk terwijl de editor de definitie selecteert en toont");
 	assert.deepEqual(profileGuids, [[sourceForm, guid]],
 		"the validation GUID should drive profile navigation independently from the Ace match position");
 	hasDefinition = false;
@@ -170,6 +250,8 @@ assert.match(source,
 	assert.equal(openSource(root, 0, 0, guid), true);
 	assert.equal(calls.filter(call => call[0] === "revealRange").length, 0,
 		"zonder ID-definitie blijft de gewone GUID-zoektreffer de fallback");
+	assert.equal(calls.filter(call => call[0] === "setRange").length, 0,
+		"zonder ID-definitie blijft de gewone GUID-zoektreffer geselecteerd");
 }
 {
 	const outer = "11111111-1111-1111-1111-111111111111";
@@ -636,7 +718,7 @@ assert.match(source,
 		browser, () => root, () => wheelDelta,
 		(target, selector) => selector === ".sikb-profile-zoom-viewport" ? viewport : null,
 		1.8, 0.94, () => {}, () => {});
-	let scale = 1, x = 0, y = 0;
+	let scale = 1, x = 0, y = 0, panelZoom = 1;
 	let proxyScrollListener;
 	const scrollSpacer = { style: {} };
 	const scrollProxy = {
@@ -649,8 +731,8 @@ assert.match(source,
 	const viewport = {
 		clientWidth: 400, clientHeight: 300, scrollLeft: 0, scrollTop: 0,
 		querySelector(selector) { return selector === ".sikb-profile-scroll-proxy" ? scrollProxy : content; },
-		getBoundingClientRect() { return { left: 0, top: 0, right: 400, bottom: 300,
-			width: 400, height: 300 }; }
+		getBoundingClientRect() { return { left: 0, top: 0, right: 400 * panelZoom,
+			bottom: 300 * panelZoom, width: 400 * panelZoom, height: 300 * panelZoom }; }
 	};
 	const style = {};
 	Object.defineProperty(style, "transform", {
@@ -661,10 +743,14 @@ assert.match(source,
 	});
 	const content = {
 		style: style, scrollWidth: 400, offsetWidth: 400, scrollHeight: 2000, offsetHeight: 2000,
-		getBoundingClientRect() { return { left: x - viewport.scrollLeft, top: y - viewport.scrollTop,
-			right: x + 400 * scale - viewport.scrollLeft,
-			bottom: y + 2000 * scale - viewport.scrollTop,
-			width: 400 * scale, height: 2000 * scale }; }
+		getBoundingClientRect() { return {
+			left: (x - viewport.scrollLeft) * panelZoom,
+			top: (y - viewport.scrollTop) * panelZoom,
+			right: (x + 400 * scale - viewport.scrollLeft) * panelZoom,
+			bottom: (y + 2000 * scale - viewport.scrollTop) * panelZoom,
+			width: 400 * scale * panelZoom,
+			height: 2000 * scale * panelZoom
+		}; }
 	};
 	const pointerHandlers = {};
 	const root = {
@@ -674,11 +760,14 @@ assert.match(source,
 	};
 	const cardAt = top => ({
 		getBoundingClientRect() {
-			return { left: x + 30 * scale - viewport.scrollLeft,
-				top: y + top * scale - viewport.scrollTop,
-				right: x + 330 * scale - viewport.scrollLeft,
-				bottom: y + (top + 180) * scale - viewport.scrollTop,
-				width: 300 * scale, height: 180 * scale };
+			return {
+				left: (x + 30 * scale - viewport.scrollLeft) * panelZoom,
+				top: (y + top * scale - viewport.scrollTop) * panelZoom,
+				right: (x + 330 * scale - viewport.scrollLeft) * panelZoom,
+				bottom: (y + (top + 180) * scale - viewport.scrollTop) * panelZoom,
+				width: 300 * scale * panelZoom,
+				height: 180 * scale * panelZoom
+			};
 		}
 	});
 	const card109 = cardAt(80);
@@ -730,6 +819,21 @@ assert.match(source,
 		"ook de volgende cursorverplaatsing behoudt de gekozen profielschaal");
 	assert.strictEqual(zoom.refitLayout(4, 1, "horizontal"), true,
 		"automatische editorfocus laat de gekozen indeling actief voor een latere resize");
+	content.querySelector = () => ({
+		offsetWidth: 368, offsetLeft: 0,
+		children: [{ offsetTop: 0, offsetHeight: 100, classList: { contains() { return false; } } }]
+	});
+	assert.strictEqual(zoom.fitLayout(1, 1, "horizontal"), true);
+	panelZoom = 1.25;
+	zoom.focusProfile(card118);
+	const zoomedCard = card118.getBoundingClientRect();
+	const zoomedViewport = viewport.getBoundingClientRect();
+	assert(zoomedCard.top >= zoomedViewport.top + 20 * panelZoom - 1 &&
+		zoomedCard.bottom <= zoomedViewport.bottom - 20 * panelZoom + 1,
+		"editorvolgen toont een passend profiel volledig binnen een 125% gezoomd Panel");
+	assert(zoomedCard.left >= zoomedViewport.left + 16 * panelZoom - 1 &&
+		zoomedCard.right <= zoomedViewport.right - 16 * panelZoom + 1,
+		"editorvolgen houdt ook de horizontale profielranden binnen het gezoomde Panel");
 	proxyScrollListener();
 	scrollProxy.scrollTop = 250;
 	proxyScrollListener();

@@ -7,7 +7,13 @@ define(function(require) {
 	const textOf = value => {
 		if(value === undefined || value === null) return "";
 		if(typeof value === "string" || typeof value === "number") return "" + value;
-		return value["#text"] || value._Data || value._data || value.text || value.value || "";
+		for(const key of ["#text", "_Data", "_data", "text", "value"]) {
+			const text = value[key];
+			if(text !== undefined && text !== null && text !== "") {
+				return typeof text === "number" ? String(text) : text;
+			}
+		}
+		return "";
 	};
 	const modelOfResult = result => DocumentModel.from(result);
 	const xmlOfResult = result => modelOfResult(result).root;

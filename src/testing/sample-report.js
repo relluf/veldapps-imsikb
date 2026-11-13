@@ -132,27 +132,34 @@ define(function(require) {
 		const compare = opts.compareNaturalCodes || compareNaturalCodes;
 		const samplePredicate = opts.isAnalysisSample || isAnalysisSample;
 		if(!xml) return null;
+		const samples = sampleObjectsOf(xml, context)
+			.filter(samplePredicate)
+			.filter((sample, index, all) => all.indexOf(sample) === index);
+		if(!samples.length) return null;
 
 		let linkStats = null;
+		const observationOptions = {
+			resolveGmlId: opts.resolveGmlId || null,
+			samplePredicate: samplePredicate,
+			samples: samples
+		};
 		try {
-			linkStats = BotovaTesting.linkTestingObservations(xml, {
-				resolveGmlId: opts.resolveGmlId || null
-			});
+			linkStats = BotovaTesting.linkTestingObservations(xml, observationOptions);
 		} catch(e) {
 			if(opts.warn instanceof Function) {
 				opts.warn(e);
 			}
 		}
 
-		const samples = sampleObjectsOf(xml, context)
-			.filter(samplePredicate)
-			.filter((sample, index, all) => all.indexOf(sample) === index);
-		if(!samples.length) return null;
-
-		const testingEntries = BotovaTesting.testingEntriesOf(result)
-			.filter(entry => samplePredicate(entry.sample));
+		const testingEntries = BotovaTesting.testingEntriesOf(result, {
+			samplePredicate: samplePredicate,
+			samples: samples,
+			observationIndex: observationOptions.observationIndex
+		});
+		const entriesBySample = new Map(testingEntries.map(entry => [entry.sample, entry]));
 		const rows = samples.map((sample, index) => {
-			const entry = testingEntries.filter(entry => rowMatchesSample(entry, sample))[0];
+			const entry = entriesBySample.get(sample) ||
+				testingEntries.find(entry => rowMatchesSample(entry, sample));
 			const conclusions = entry ? entry.conclusions :
 				BotovaTesting.testingConclusionsOf(sample);
 			const analyses = entry ? entry.calculatedAnalyses :

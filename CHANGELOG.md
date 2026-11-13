@@ -1,3 +1,32 @@
+### `2026/11/13` Expands BoToVa testing, SIKB validation and profile navigation
+
+#### BoToVa request and result handling
+
+* Changes [src/botova/prepare-request-xml.js]() to prepare SIKB 13.5–15 input, omit non-testable field samples and reject requests above the 1,000-sample service limit before upload.
+* Adds [src/botova/temporary-document.js]() to reuse content-addressed temporary `BoToVa-heen.xml` ZIP documents per investigation and cap compressed uploads at 19 MiB.
+* Adds [src/botova/stream-result.js]() to extract calculated analyses and testing conclusions from large XML responses without retaining the entire parsed response tree.
+* Refactors [src/botova/Testing.js]() to index observations once, resolve conclusions through calculated and source analyses, deduplicate shared graph nodes and report unresolved references.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to reuse prepared input, show individual T-code rounds and service errors under their input node, and clear stale loading indicators after completion.
+* Adds [src/testing/analysis-report.js]() and updates [src/testing/sample-report.js]() and [src/rendering/sample-testing.js]() to present per-sample judgments and load detailed analysis rows on demand.
+
+#### Validation documents and source navigation
+
+* Adds [src/profiles/csv.js]() and extends [src/bxv.js]() to register a SIKB validation CSV profile with a dedicated [src/vcl-comps/Tabs$/Document.sikb.validation-csv.js]() facet.
+* Adds [src/classifiers/log-toetsingsresultaat.js]() and [src/vcl-comps/Tabs$/Document.sikb.log.js]() to classify and display XML testing logs with their log types and statuses.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to link validation GUIDs, result groups and analyses to their XML definitions, Data tabs, related profile fragments and map geometry.
+* Extends [src/ol/layers/Testing.js]() and [src/ol/layers/common.js]() with cached, cycle-safe source-sample traversal and correct numeric text extraction.
+
+#### Profile display and regression coverage
+
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() and [src/vcl-comps/Tabs$/Document.sikb.css.js]() to keep large profile sets responsive, improve filter and menu layouts, retain selected fragments and bring them fully into view under panel zoom.
+* Changes [src/rendering/profiles.js]() to tint unclassified borehole intervals lightly while preserving explicit layer fills.
+* Extends [src/profiles/xml.js]() with the testing-log profile and keeps ordinary SIKB XML recognition behind it.
+* Updates [LEESMIJ.md](), [.md]() and [PROMPTS.md]() with the BoToVa, validation and navigation contracts.
+* Adds [test/BotovaPrepareVersions.test.cjs](), [test/BotovaFieldSampleDetection.test.cjs]() and [test/BotovaTemporaryDocument.test.cjs]() for schema versions, sample limits and reusable compressed input.
+* Adds [test/BotovaStreamResult.test.cjs]() and [test/BotovaAnalysisOverview.test.cjs]() for large responses and analysis judgments.
+* Adds [test/LogToetsingsresultaat.test.js]() and [test/ValidationCsvFacet.test.cjs]() for testing-log and CSV source navigation.
+* Adds [test/ProfileZeroDepth.test.cjs]() for shallow profile rendering and extends [package.json]() and existing `test/` suites for the remaining actions and navigation paths.
+
 ### `2026/11/08` Scales SIKB profiles, connects validation to source and prepares BoToVa requests
 
 #### SIKB parsing, data and map traversal

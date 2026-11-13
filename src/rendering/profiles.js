@@ -70,7 +70,7 @@ define(function(require) {
 			".profile-tick.major{stroke-width:1;}",
 			".profile-depth-label{font-size:8px;fill:#111827;text-anchor:end;}",
 			".profile-hole{fill:white;stroke:#111827;stroke-width:1.2;}",
-			".profile-hole-gap{fill:transparent;stroke:transparent;stroke-width:1.2;}",
+			".profile-hole-gap{fill:#dad5bb26;stroke:transparent;stroke-width:1.2;}",
 			".profile-layer-fill{stroke:none;}",
 			".profile-layer-line{stroke:#111827;stroke-width:0.9;}",
 			".profile-finishing{stroke:#111827;stroke-width:0.6;fill-opacity:0.86;}",

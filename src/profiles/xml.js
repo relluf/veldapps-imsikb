@@ -1,6 +1,25 @@
-define(["module", "veldapps-xml/index", "../Document"], function(module, Xml, Document) {
+define(["module", "veldapps-xml/index", "../Document", "../classifiers/log-toetsingsresultaat"], function(module, Xml, Document, LogToetsingsresultaat) {
 
 	return [{
+		id: module.id + "/log-toetsingsresultaat",
+		types: ["sikb/log-toetsingsresultaat"],
+		match: LogToetsingsresultaat.matches,
+		version() { return "1.0"; },
+		interpret(ctx, root, done) {
+			const result = Document.interpret(root, {
+				type: "sikb/log-toetsingsresultaat",
+				version: "1.0"
+			});
+			const collection = root.ArrayOfLogRecord;
+			const records = collection && collection.LogRecord;
+			result.view = {
+				LogRecord: records instanceof Array ? records : records === undefined ? [] : [records],
+				ArrayOfLogRecord: [collection]
+			};
+			result.facetUri = "veldapps-imsikb/Tabs<Document.sikb.log>";
+			done(result);
+		}
+	}, {
 		id: module.id,
 		types: ["sikb"],
 		match(text) {
