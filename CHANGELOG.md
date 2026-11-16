@@ -1,3 +1,30 @@
+### `2026/11/15` Improves BoToVa result summaries, SIKB profiles and validation messages
+
+#### BoToVa result rounds and summaries
+
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to instantiate completed BoToVa result documents sequentially in the background without replacing the current tree selection.
+* Adds a per-T-code overview with the highest judgment, judgment distribution and the same sample-level result context as an opened result document.
+* Keeps document and log links available for empty or failed responses while showing **Toon op kaart** only when a result contains a substantive judgment.
+* Adds **Opnieuw proberen** only for an inconclusive failed round, reuses its prepared `BoToVa-heen.xml` input and prevents parallel retries of the same T-code.
+* Selects the prepared input node and its **Weergave** tab when testing starts, while later responses leave the user's active selection unchanged.
+
+#### SIKB profile navigation and layout
+
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to start profile previews in `Horizontaal 3` and adds `Option+Command+1` through `5` shortcuts for horizontal columns and `Shift` variants for vertical rows.
+* Adds an Alt-click route that moves the existing profile-filter controls between their popup and a root-level navigation-tree section without rebuilding controls or losing filter values and open groups.
+* Updates [src/vcl-comps/Tabs$/Document.sikb.css.js]() for the embedded BoToVa judgment summary and profile-filter placement.
+
+#### Validation CSV presentation
+
+* Extends [src/vcl-comps/Tabs$/Document.sikb.validation-csv.js]() to rerender validation rows after the first paint so long `Melding` cells receive their full height.
+* Adds persistent, closable validation toasts for clicked messages and source links; GUIDs and line/position links remain actionable from the toast.
+
+#### Documentation and regression coverage
+
+* Updates [LEESMIJ.md](), [.md]() and [PROMPTS.md]() with the result-summary, retry, profile-navigation and validation-message contracts.
+* Adds [test/BotovaOverviewSummary.test.cjs]() and [test/DocumentSikbFilterPlacement.test.js](), and extends BoToVa, SIKB action, profile-batch and validation-CSV suites.
+* Updates [package.json]() so the added focused suites run through `npm test`.
+
 ### `2026/11/13` Expands BoToVa testing, SIKB validation and profile navigation
 
 #### BoToVa request and result handling

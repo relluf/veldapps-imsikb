@@ -180,17 +180,100 @@ assert.match(source,
 		message => typeof message === "string" ? message : message.message
 	);
 	const html = renderMessage("Error · XSD: Ongeldig <Package>. (regel 681, positie 7)");
-	assert.match(html, /class='sikb-validation-source-link' href='#' data-line='681' data-column='7'>regel 681, positie 7<\/a>/,
+	assert.match(html, /class='sikb-validation-source-link' href='#' data-line='681' data-column='7' data-message='[^']*'>regel 681, positie 7<\/a>/,
 		"the rendered SIKB source location should link to its one-based line and position");
+	assert.match(html, /data-message='Error · XSD: Ongeldig &lt;Package&gt;\. \(regel 681, positie 7\)'/,
+		"each source link should retain the full escaped validation message for its toast");
 	assert.match(html, /&lt;Package&gt;/,
 		"SIKB validation messages should remain HTML-escaped when a source-position link is rendered");
 	const guidHtml = renderMessage("PhysicalProperty (_fd0b70cd-7ca5-de79-c309-ef8d8407924c) en 48b22983-4d52-a145-d2bc-d138f52a679c");
 	assert.match(guidHtml,
-		/class='sikb-validation-source-link' href='#' data-search='fd0b70cd-7ca5-de79-c309-ef8d8407924c'>_fd0b70cd-7ca5-de79-c309-ef8d8407924c<\/a>/,
+		/class='sikb-validation-source-link' href='#' data-search='fd0b70cd-7ca5-de79-c309-ef8d8407924c' data-message='[^']*'>_fd0b70cd-7ca5-de79-c309-ef8d8407924c<\/a>/,
 		"the optional XML id underscore should remain visible but stay outside the Ace search term");
 	assert.match(guidHtml,
-		/data-search='48b22983-4d52-a145-d2bc-d138f52a679c'>48b22983-4d52-a145-d2bc-d138f52a679c<\/a>/,
+		/data-search='48b22983-4d52-a145-d2bc-d138f52a679c' data-message='[^']*'>48b22983-4d52-a145-d2bc-d138f52a679c<\/a>/,
 		"every GUID in one validation message should be clickable");
+}
+{
+	const start = source.indexOf("function installSikbValidationSourceLinks(root, preview)");
+	const end = source.indexOf("function renderSikbValidationPreview", start);
+	const renderStart = source.indexOf("function sikbValidationMessageHtml(message)");
+	const renderEnd = source.indexOf("function materializeSikbProfileBookmark", renderStart);
+	const renderMessage = new Function("sikbValidationMessageText", source.slice(renderStart, renderEnd) +
+		"; return sikbValidationMessageHtml;")(message => message);
+	const opened = [];
+	const install = new Function("openSikbValidationSource", "sikbValidationMessageHtml",
+		source.slice(start, end) + "; return installSikbValidationSourceLinks;")(
+		(...args) => opened.push(args), renderMessage);
+	let click;
+	const node = { addEventListener(name, handler) { assert.equal(name, "click"); click = handler; } };
+	const toasts = [];
+	const state = {};
+	const root = {
+		vars(path, value) {
+			if(arguments.length === 2) state[path] = value;
+			return state[Array.isArray(path) ? path[0] : path];
+		},
+		app() {
+			return { toast(options) {
+				const toast = {
+					options,
+					element: {
+						getNode() { return { style: toast.style }; },
+						on(name, handler) { assert.equal(name, "click"); toast.click = handler; }
+					},
+					style: {}, close() { toast.closed = true; }
+				};
+				toasts.push(toast);
+				return toast;
+			} };
+		}
+	};
+	install(root, { getNode() { return node; } });
+	const target = {
+		classList: { contains(name) { return name === "sikb-validation-source-link"; } },
+		getAttribute(name) {
+			return { "data-message": "Fout <regel> & tekst _fd0b70cd-7ca5-de79-c309-ef8d8407924c (regel 681, positie 7)", "data-line": "681",
+				"data-column": "7", "data-search": "abc" }[name];
+		}
+	};
+	let prevented = 0;
+	click({ target, preventDefault() { prevented++; } });
+	click({ target, preventDefault() { prevented++; } });
+	assert.equal(prevented, 2);
+	assert.equal(opened.length, 2, "both links should still navigate to the source");
+	assert.equal(toasts.length, 2, "validation messages should stack as separate toasts");
+	assert.equal(toasts[0].options.timeout, false);
+	assert.equal(toasts[0].style.maxWidth, "350px");
+	assert.match(toasts[0].options.content, /Fout &lt;regel&gt; &amp; tekst/);
+	assert.match(toasts[0].options.content, /data-search='fd0b70cd-7ca5-de79-c309-ef8d8407924c'/,
+		"the XML validation toast preserves its GUID link");
+	assert.match(toasts[0].options.content, /data-line='681' data-column='7'/,
+		"the XML validation toast preserves its source-position link");
+	let toastLinkPrevented = false;
+	toasts[0].click({
+		target: { classList: { contains(name) { return name === "sikb-validation-source-link"; } },
+			getAttribute(name) { return { "data-line": "681", "data-column": "7", "data-search": null }[name]; } },
+		preventDefault() { toastLinkPrevented = true; }
+	});
+	assert.equal(toastLinkPrevented, true);
+	assert.deepEqual(opened[2].slice(1), [681, 7, null],
+		"a toast position link repeats source navigation without creating a new toast");
+	toasts[0].click({
+		target: { classList: { contains(name) { return name === "sikb-validation-source-link"; } },
+			getAttribute(name) { return { "data-line": null, "data-column": null,
+				"data-search": "fd0b70cd-7ca5-de79-c309-ef8d8407924c" }[name]; } },
+		preventDefault() {}
+	});
+	assert.deepEqual(opened[3].slice(1), [0, 0, "fd0b70cd-7ca5-de79-c309-ef8d8407924c"],
+		"a toast GUID link repeats its source search");
+	assert.equal(toasts.length, 2);
+	assert.equal(toasts[0].closed, undefined);
+	toasts[0].click({ target: { classList: { contains(name) {
+		return name === "sikb-validation-toast-close";
+	} } } });
+	assert.equal(toasts[0].closed, true);
+	assert.equal(toasts[1].closed, undefined, "closing one bookmark should preserve the others");
 }
 {
 	const start = source.indexOf("function openSikbValidationSource(root, line, column, search)");
@@ -705,9 +788,13 @@ assert.match(source,
 	const frames = new Map();
 	const cancelled = new Set();
 	let nextFrame = 0;
+	const timers = new Map();
+	let nextTimer = 0;
 	const browser = {
 		requestAnimationFrame(callback) { const id = ++nextFrame; frames.set(id, callback); return id; },
-		cancelAnimationFrame(id) { cancelled.add(id); }
+		cancelAnimationFrame(id) { cancelled.add(id); },
+		setTimeout(callback, delay) { const id = ++nextTimer; timers.set(id, { callback, delay }); return id; },
+		clearTimeout(id) { timers.delete(id); }
 	};
 	let wheelDelta = { x: 0, y: 0 };
 	const api = new Function("window", "sikbPreviewContentNodeOf", "sikbProfileZoomWheelPixels",
@@ -735,14 +822,23 @@ assert.match(source,
 			bottom: 300 * panelZoom, width: 400 * panelZoom, height: 300 * panelZoom }; }
 	};
 	const style = {};
+	let transformValue = "";
+	let layerRefreshes = 0;
 	Object.defineProperty(style, "transform", {
+		get() { return transformValue; },
 		set(value) {
+			transformValue = value;
+			if(value === "none") return;
 			const numbers = value.match(/-?\d+(?:\.\d+)?/g).map(Number);
 			scale = numbers[0]; x = numbers[4]; y = numbers[5];
 		}
 	});
 	const content = {
-		style: style, scrollWidth: 400, offsetWidth: 400, scrollHeight: 2000, offsetHeight: 2000,
+		style: style, scrollWidth: 400, scrollHeight: 2000, offsetHeight: 2000,
+		get offsetWidth() {
+			if(style.transform === "none" && style.willChange === "auto") layerRefreshes++;
+			return 400;
+		},
 		getBoundingClientRect() { return {
 			left: (x - viewport.scrollLeft) * panelZoom,
 			top: (y - viewport.scrollTop) * panelZoom,
@@ -858,6 +954,47 @@ assert.match(source,
 	frames.get(nextFrame)();
 	assert.strictEqual(x, beforeX, "een diagonale veeg verandert de horizontale positie niet");
 	assert(y < beforeY, "de verticale delta van een diagonale veeg blijft werken");
+	wheelDelta = { x: 0, y: -120 };
+	const zoomEvent = { target: content, defaultPrevented: false, ctrlKey: true,
+		clientX: 160, clientY: 100, preventDefault() {} };
+	pointerHandlers.wheel(zoomEvent);
+	const firstTimer = nextTimer;
+	assert.strictEqual(timers.get(firstTimer).delay, 450,
+		"the raster refresh waits 450 ms after a zoom action");
+	assert.strictEqual(style.willChange, "transform", "zoom temporarily promotes the transform layer");
+	pointerHandlers.wheel(zoomEvent);
+	assert.strictEqual(timers.has(firstTimer), false,
+		"a subsequent zoom cancels the previous raster refresh");
+	assert.strictEqual(timers.size, 1, "rapid zoom actions share one pending refresh");
+	assert.strictEqual(layerRefreshes, 0, "the zoom layer remains intact during zoom");
+	const waitingTimer = timers.get(nextTimer);
+	timers.delete(nextTimer);
+	waitingTimer.callback();
+	assert.strictEqual(timers.get(nextTimer).delay, 16,
+		"the refresh waits for an unfinished zoom animation");
+	assert.strictEqual(layerRefreshes, 0);
+	let currentFrame = nextFrame;
+	for(let count = 0; count < 100; count++) {
+		frames.get(currentFrame)();
+		if(nextFrame === currentFrame) break;
+		currentFrame = nextFrame;
+	}
+	const lastTimer = nextTimer;
+	const refresh = timers.get(lastTimer);
+	assert.strictEqual(refresh.delay, 16,
+		"a running animation postpones the redraw only until its final frame");
+	timers.delete(lastTimer);
+	const settledTransform = style.transform;
+	refresh.callback();
+	assert.strictEqual(style.willChange, "auto", "the compositor hint is removed at the final zoom scale");
+	assert.strictEqual(layerRefreshes, 1, "the transformed layer is invalidated after zoom settles");
+	assert.strictEqual(style.transform, settledTransform, "the final zoom transform is restored unchanged");
+	assert.strictEqual(timers.size, 0, "the final redraw needs no further timeout");
+	pointerHandlers.wheel(zoomEvent);
+	const discardedTimer = nextTimer;
+	zoom.destroy();
+	assert.strictEqual(timers.has(discardedTimer), false,
+		"destroying the preview cancels its pending SVG refresh");
 }
 {
 	const start = source.indexOf("function materializeSikbProfileBookmark");

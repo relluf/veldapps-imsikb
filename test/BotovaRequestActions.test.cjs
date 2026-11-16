@@ -35,12 +35,14 @@ async function run() {
     };
     const node = (number, parent = null, resource = null) => ({
         number, parent, resource, classes: new Set(), dirty: false,
+        previewTab: { selected: false, setSelected(value) { this.selected = value; } },
         detailLoading: { shown: 0, hidden: 0,
             show() { this.shown++; }, setTimeout() { this.hidden++; } },
         getParent() { return this.parent; },
         getTree() { return tree; },
         getVar() {
-            return { getForm: () => ({ qs: selector => selector === "#loading" ? this.detailLoading : ({
+            return { getForm: () => ({ qs: selector => selector === "#loading" ? this.detailLoading :
+                selector === "#tab-preview" ? this.previewTab : ({
                 getValue: () => this.resource.text,
                 vars: () => this.dirty ? true : undefined
             }) }) };
@@ -89,7 +91,9 @@ async function run() {
     const session = { get(options) {
         posts.push(options);
         return queuedResponses.length ? queuedResponses.shift().promise :
-            Promise.resolve("<!-> Toetsingsresultaat.xml\n<result/>");
+            Promise.resolve("<!-> Toetsingsresultaat.xml\n<TestingConclusion><result>" +
+                "<classifiedResult>urn:imsikb0101:toetsoordelen:id:57</classifiedResult>" +
+                "</result></TestingConclusion>");
     } };
     const temporary = { ensure(onderzoek, xml, hash, upload) {
         ensures.push({ onderzoek, xml, hash, upload });
@@ -169,6 +173,12 @@ async function run() {
     assert.equal(posts.length, 0, "document lookup precedes testing");
     await firstRound;
     assert.equal(opened.length, 1);
+    assert.deepEqual(tree.selected, [opened[0].node],
+        "starting from a source document selects the BoToVa input");
+    assert.equal(opened[0].node.previewTab.selected, true,
+        "starting from a source document opens the BoToVa preview");
+    assert.equal(opened[0].args.params.tabToken, "tab-preview",
+        "a new input requests its preview during form creation");
     assert.equal(opened[0].node.detailLoading.shown, 0,
         "testing never opens the form-wide loading overlay");
     assert(!opened[0].node.classes.has("loading"),
@@ -190,7 +200,7 @@ async function run() {
     assert.match(firstOverview, /<h3>T13<\/h3>/);
     assert.match(firstOverview, /data-botova-file='0'/);
     assert.equal((firstOverview.match(/data-botova-map=/g) || []).length, 2,
-        "only result documents offer a map action");
+        "only results with an informative judgment offer a map action");
     assert.match(firstOverview, /data-botova-refresh/);
     assert.doesNotMatch(firstOverview, /-botova-overview.empty/);
     assert.doesNotMatch(firstOverview, /-botova-overview.round/,
@@ -248,8 +258,8 @@ async function run() {
     assert.equal((restoredOverview.match(/data-botova-file=/g) || []).length, 3,
         "duplicate child URIs do not create duplicate buttons");
     assert.match(restoredOverview, /-botova-overview.log-link/);
-    assert.equal((restoredOverview.match(/data-botova-map=/g) || []).length, 1,
-        "log and error documents have no map action");
+    assert.equal((restoredOverview.match(/data-botova-map=/g) || []).length, 0,
+        "unreadable results, logs and errors have no map action");
     assert.equal((helpers.renderBotovaTestingOverview(restoredParent).match(/botova-overview-run/g) || []).length, 2,
         "re-reading nodes does not duplicate old rounds");
     assert.equal((helpers.renderBotovaTestingOverview(restoredParent).match(/data-botova-file=/g) || []).length, 3,
@@ -273,7 +283,27 @@ async function run() {
         "a result file without judgments has no results");
     assert.match(outcomeOverview, /<h3>T103<\/h3><div class='botova-overview-run error'>/,
         "a failed test remains a failure");
+    assert.doesNotMatch(outcomeOverview, /data-botova-retry='103'/,
+        "a failure with a concrete explanation does not offer the ambiguous-failure retry");
     assert.match(outcomeOverview, /-botova-overview.no-results/);
+    assert.equal((outcomeOverview.match(/data-botova-map=/g) || []).length, 1,
+        "only T101 with a genuine judgment can be shown on the map");
+    const emptyParent = node(92);
+    emptyParent.getControls = () => [
+        { uri: "/Toetsingsresultaat-T12-empty-0.xml", text: "no" },
+        { uri: "/Toetsingsresultaat-T12-log-empty-0.xml", text: "<log/>" }
+    ].map(child => ({ ...child, vars() { return { uri: child.uri, text: child.text }; } }));
+    const emptyOverview = helpers.renderBotovaTestingOverview(emptyParent);
+    assert.match(emptyOverview, /<h3>T12<\/h3><div class='botova-overview-run no-results'>/,
+        "a literal no response contains no test judgment");
+    assert.doesNotMatch(emptyOverview, /data-botova-map=/,
+        "an empty answer with a log cannot be shown on the map");
+    assert.equal(helpers.openBotovaOverviewFile({ up() { return emptyParent; } }, {
+        target: { closest(selector) {
+            return selector === "[data-botova-map]" ?
+                { getAttribute() { return "0"; } } : null;
+        } }
+    }), false, "a stale map action cannot open an empty result");
     const duplicateParent = node(89);
     const duplicateChild = {
         uri: "/Toetsingsresultaat-T116-stamp-0.xml",
@@ -316,7 +346,8 @@ async function run() {
     };
     const liveRun = helpers.botovaRun(liveParent, 116, "live");
     assert.match(liveHtml, /botova-overview-run pending/);
-    helpers.botovaRunFinished(liveParent, liveRun, [{ kind: "result", node: resultNodes[0] }], false);
+    helpers.botovaRunFinished(liveParent, liveRun,
+        [{ kind: "result", node: outcomeParent.getControls()[1] }], false);
     assert.match(liveHtml, /botova-overview-run no-results/);
     assert.equal(sourceXml, "<original/>");
     assert.equal(toasts.length, 2, "preparation message and progress toast are both shown");
@@ -332,6 +363,8 @@ async function run() {
 
     await helpers.toetsBotovaSikb(action, [101]);
     assert.equal(opened.length, 1, "a second source round reuses the input node");
+    assert.deepEqual(tree.selected, [opened[0].node]);
+    assert.equal(opened[0].node.previewTab.selected, true);
     assert.equal(resultNodes[2].parent, opened[0].node);
     assert.equal(posts.length, 3);
     assert.equal(prepareCalls, 2, "equal source XML reuses the prepared input");
@@ -341,8 +374,14 @@ async function run() {
     activeName = "BoToVa-heen.xml";
     activeNode = opened[0].node;
     sourceXml = preparedXml;
+    tree.setSelection([node(98)]);
+    activeNode.previewTab.selected = false;
     await helpers.toetsBotovaSikb(action, [103]);
     assert.equal(opened.length, 1, "testing the prepared editor keeps its node");
+    assert.deepEqual(tree.selected, [activeNode],
+        "starting from BoToVa-heen.xml selects its own node");
+    assert.equal(activeNode.previewTab.selected, true,
+        "starting from BoToVa-heen.xml opens its preview");
     assert.equal(resultNodes[3].parent, activeNode);
     assert.equal(prepareCalls, 2, "a prepared editor is not normalized again");
 
@@ -354,6 +393,8 @@ async function run() {
     const pendingProgress = toasts.filter(toast =>
         toast.options.content.includes("Bezig met toetsen...")).at(-1);
     const testingNode = activeNode;
+    assert.deepEqual(tree.selected, [testingNode],
+        "testing selects the input before responses arrive");
     activeNode = node(99);
     tree.setSelection([activeNode]);
     assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml \(0\/2 toetsen afgerond\)/,
@@ -423,6 +464,9 @@ async function run() {
     assert.match(toasts.at(-1).contents.at(-1), /afgerond met fouten/);
     assert.match(helpers.renderBotovaTestingOverview(opened[2].node),
         /botova-overview-run error/);
+    assert.doesNotMatch(helpers.renderBotovaTestingOverview(opened[2].node),
+        /data-botova-retry='12'/,
+        "a concrete service limit does not offer the ambiguous-failure retry");
     assert.equal(toasts.at(-1).removedAfter, 4000);
 
     const rejectedResponse = deferred();
@@ -484,6 +528,21 @@ async function run() {
     assert.match(alerts.at(-1), /Resultaatformulier kon niet openen/);
     assert.match(helpers.renderBotovaTestingOverview(activeNode),
         /botova-overview-run error/);
+
+    const emptyNode = deferred();
+    heldNode = emptyNode;
+    queuedResponses.push({ promise: Promise.resolve(
+        "<!-> Toetsingsresultaat-T12.xml\nno\n<!-> Toetsingsresultaat-T12-log.xml\n<log/>") });
+    await helpers.toetsBotovaSikb(action, [12]);
+    const emptyRoundHtml = () => helpers.renderBotovaTestingOverview(activeNode)
+        .match(/<section class='botova-overview-group'><h3>T12<\/h3>[\s\S]*?<\/section>/)[0];
+    assert.match(emptyRoundHtml(), /botova-overview-run no-results/,
+        "the response body is checked before its document node finishes opening");
+    assert.doesNotMatch(emptyRoundHtml(), /data-botova-map=/);
+    emptyNode.resolve(emptyNode.value);
+    await flush();
+    assert.doesNotMatch(emptyRoundHtml(), /data-botova-map=/,
+        "the empty response remains off the map after the document opens");
 
     const retryHash = "sha256:" + "f".repeat(64);
     suppressNextOpen = true;
@@ -552,6 +611,49 @@ async function run() {
     assert.deepEqual(orderParent.children.map(child => child.name || child),
         ["existing", "T12-result", "T12-log", "T13-result", "T13-log"],
         "tree children follow menu order even when T13 arrives first");
+
+    activeNode = opened[2].node;
+    activeResource = opened[2].args.params.resource;
+    activeName = "BoToVa-heen.xml";
+    sourceXml = preparedXml;
+    queuedResponses.push({ promise: Promise.resolve("no") });
+    await helpers.toetsBotovaSikb(action, [116]);
+    assert.match(helpers.renderBotovaTestingOverview(activeNode),
+        /data-botova-retry='116'/,
+        "an unexplained failure offers a retry for that T-code");
+    const retryResponse = deferred();
+    queuedResponses.push(retryResponse);
+    const retryAction = {
+        up() { return activeNode; },
+        ud(selector) { return selector === "#toetsen-aangepast-sikb" ? action : null; },
+        print(...args) { prints.push(args); }
+    };
+    const retryEvent = {
+        target: { closest(selector) {
+            return selector === "[data-botova-retry]" ?
+                { getAttribute() { return "116"; } } : null;
+        } },
+        preventDefault() {}, stopPropagation() {}
+    };
+    const postsBeforeRetry = posts.length;
+    assert.equal(helpers.openBotovaOverviewFile(retryAction, retryEvent), true);
+    assert.equal(helpers.openBotovaOverviewFile(retryAction, retryEvent), true,
+        "a double click is handled without starting another request");
+    await flush();
+    assert.equal(posts.length, postsBeforeRetry + 1,
+        "retry starts one request for only the failed T-code");
+    assert.match(posts.at(-1).url, /type=116&/);
+    assert.doesNotMatch(helpers.renderBotovaTestingOverview(activeNode),
+        /data-botova-retry='116'/,
+        "retry is hidden while the new round is pending");
+    retryResponse.resolve("<!-> Toetsingsresultaat-T116.xml\n<TestingConclusion><result>" +
+        "<classifiedResult>urn:imsikb0101:toetsoordelen:id:57</classifiedResult>" +
+        "</result></TestingConclusion>");
+    await new Promise(resolve => setTimeout(resolve, 20));
+    const afterRetry = helpers.renderBotovaTestingOverview(activeNode);
+    assert.match(afterRetry, /<h3>T116<\/h3>/);
+    assert.doesNotMatch(afterRetry, /data-botova-retry='116'/,
+        "a successful later round leaves the old ambiguous failure without a retry button");
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

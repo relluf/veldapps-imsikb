@@ -26,6 +26,52 @@ function validationTone(value) {
 		type === "warning" || type === "waarschuwing" ? "warning" :
 		type === "info" || type === "information" || type === "informatie" ? "info" : "other";
 }
+function escapeValidationMessage(value) {
+	return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
+		.replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function validationMessageHtml(message) {
+	const text = String(message || "");
+	const pattern = /_?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/ig;
+	let html = "";
+	let offset = 0;
+	let match;
+	while((match = pattern.exec(text))) {
+		html += escapeValidationMessage(text.slice(offset, match.index));
+		html += "<a class='sikb-validation-csv-source-link' href='#' data-search='" +
+			match[0].replace(/^_/, "") +
+			"' style='color:#1769c2;text-decoration:underline;cursor:pointer'>" +
+			escapeValidationMessage(match[0]) + "</a>";
+		offset = match.index + match[0].length;
+	}
+	return html + escapeValidationMessage(text.slice(offset));
+}
+function toastValidationMessage(root, message) {
+	const toast = root.app().toast({
+		content: "<button type='button' aria-label='Sluiten' class='sikb-validation-toast-close' " +
+			"style='float:right;margin:0 0 4px 12px;cursor:pointer'>×</button>" +
+			"<div style='overflow-wrap:anywhere;white-space:normal'>" +
+			validationMessageHtml(message) + "</div>",
+		timeout: false,
+		classes: "fade glassy"
+	});
+	const node = toast.element.getNode();
+	node.style.maxWidth = "350px";
+	node.style.boxSizing = "border-box";
+	toast.element.on("click", evt => {
+		let target = evt.target;
+		while(target && target !== node && !(target.classList &&
+			(target.classList.contains("sikb-validation-toast-close") ||
+				target.classList.contains("sikb-validation-csv-source-link")))) {
+			target = target.parentNode;
+		}
+		if(!target || target === node) return;
+		if(target.classList.contains("sikb-validation-toast-close")) return toast.close();
+		evt.preventDefault();
+		openValidationSource(root, target.dataset.search);
+	});
+	return toast;
+}
 function renderValidationType(cell, value, column) {
 	const label = String(value === null || value === undefined ? "" : value);
 	const badge = cell.ownerDocument.createElement("span");
@@ -49,6 +95,7 @@ function renderValidationLink(cell, value, kind) {
 		link.href = "#";
 		link.textContent = match[0];
 		link.dataset.search = kind === "guid" ? match[0].replace(/^_/, "") : "";
+		if(kind === "guid") link.dataset.message = text;
 		if(kind === "group") link.dataset.group = match[0];
 		cell.appendChild(link);
 		offset = match.index + match[0].length;
@@ -110,6 +157,7 @@ function openValidationLink(root, evt) {
 	if(!target) return false;
 	if(!sourceNodeFor(root)) return false;
 	evt.preventDefault();
+	if(target.dataset.search) toastValidationMessage(root, target.dataset.message);
 	return openValidationSource(root, target.dataset.search || null, target.dataset.group);
 }
 function enhanceValidationCsvData(root) {
@@ -123,6 +171,15 @@ function enhanceValidationCsvData(root) {
 			const attribute = column.getAttribute();
 			const result = this.inherited(arguments);
 			const text = original !== undefined ? original : value;
+			if(attribute === "Melding" && !this.vars(["sikb.validationCsv.rowsRefreshed"])) {
+				this.vars("sikb.validationCsv.rowsRefreshed", true);
+				// Reproduce the List refresh triggered by a hide/show after its first paint.
+				const nextFrame = callback => window.requestAnimationFrame ?
+					window.requestAnimationFrame(callback) : window.setTimeout(callback, 16);
+				nextFrame(() => nextFrame(() => {
+					if(this._node && this._node.clientWidth) this._body.rowHeightChanged();
+				}));
+			}
 			if(attribute === "Type") {
 				renderValidationType(cell, text, column);
 				return false;

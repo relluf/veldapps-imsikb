@@ -7,9 +7,12 @@ const path = require("path");
 const source = fs.readFileSync(path.join(__dirname,
 	"../src/vcl-comps/Tabs$/Document.sikb.validation-csv.js"), "utf8");
 const functions = source.slice(0, source.indexOf("\n[["));
+const animationFrames = [];
 const api = new Function("window", functions + "\nreturn { sourceNodeFor, validationTone, " +
-	"renderValidationType, renderValidationLink, openValidationSource, openValidationLink, enhanceValidationCsvData }; ")({
-	setTimeout(callback) { callback(); }
+	"renderValidationType, renderValidationLink, validationMessageHtml, " +
+	"openValidationSource, openValidationLink, enhanceValidationCsvData }; ")({
+	setTimeout(callback) { callback(); },
+	requestAnimationFrame(callback) { animationFrames.push(callback); }
 });
 
 const node = name => ({
@@ -58,15 +61,37 @@ cell.children = [];
 const guid = "b7738f4f-449f-e411-19f4-534fb6574c47";
 api.renderValidationLink(cell, "Bij Laag _" + guid + " ontbreekt grondsoort", "guid");
 assert.strictEqual(cell.children[1].dataset.search, guid);
+assert.strictEqual(cell.children[1].dataset.message,
+	"Bij Laag _" + guid + " ontbreekt grondsoort");
 assert.strictEqual(cell.children[1].textContent, "_" + guid);
 assert.strictEqual(cell.title, "Bij Laag _" + guid + " ontbreekt grondsoort");
 cell.children = [];
 api.renderValidationLink(cell, "immetingen:Analysis", "group");
 assert.strictEqual(cell.children[1].dataset.group, "immetingen:Analysis",
 	"the group link retains the entity name for Data tab navigation");
+const secondGuid = "39683569-ace9-f631-b581-40db30cc4fb5";
+const toastHtml = api.validationMessageHtml("Fout <" + guid + "> en _" + secondGuid);
+assert.match(toastHtml, /Fout &lt;<a class='sikb-validation-csv-source-link'[^>]*data-search='b7738f4f-449f-e411-19f4-534fb6574c47'/,
+	"the toast keeps the first GUID clickable and escapes surrounding text");
+assert.match(toastHtml, /data-search='39683569-ace9-f631-b581-40db30cc4fb5'[^>]*>_39683569-ace9-f631-b581-40db30cc4fb5<\/a>/,
+	"each GUID in the toast keeps its own source target");
 
 let opened;
 let selected;
+const toasts = [];
+root.app = () => ({ toast(options) {
+	const node = { style: {} };
+	const toast = {
+		options, node,
+		element: {
+			getNode() { return node; },
+			on(name, handler) { toast.click = handler; }
+		},
+		close() { this.closed = true; }
+	};
+	toasts.push(toast);
+	return toast;
+} });
 xml.form = { vars(name) {
 	return name[0] === "parser-document-result" ? { capabilities: { sikb: true } } :
 		(context, line, column, search) => { opened = { context, line, column, search }; return true; };
@@ -80,10 +105,39 @@ assert.strictEqual(opened.search, guid, "the GUID is passed to existing SIKB nav
 assert.strictEqual(opened.context.vars(["sikb.validation.sourceNode"]), xml);
 assert(api.openValidationLink(root, {
 	target: { classList: { contains(value) { return value === "sikb-validation-csv-source-link"; } },
-		dataset: { search: guid } },
+		dataset: { search: guid, message: "Bij Laag <" + guid + "> & fout" } },
 	preventDefault() {}
 }));
 assert.strictEqual(opened.search, guid);
+assert.strictEqual(toasts.length, 1, "a message link creates a bookmark toast");
+assert.strictEqual(toasts[0].options.timeout, false, "the message toast does not expire");
+assert.strictEqual(toasts[0].node.style.maxWidth, "350px");
+assert.match(toasts[0].options.content, /Bij Laag &lt;.*&gt; &amp; fout/,
+	"the full message is escaped before it is inserted as toast HTML");
+assert.match(toasts[0].options.content, /data-search='b7738f4f-449f-e411-19f4-534fb6574c47'/,
+	"the message toast preserves the GUID as a source link");
+opened = null;
+let toastLinkPrevented = false;
+toasts[0].click({
+	target: { classList: { contains(value) { return value === "sikb-validation-csv-source-link"; } },
+		dataset: { search: guid } },
+	preventDefault() { toastLinkPrevented = true; }
+});
+assert.strictEqual(toastLinkPrevented, true);
+assert.strictEqual(opened.search, guid, "the toast link repeats the original source navigation");
+assert.strictEqual(toasts.length, 1, "using a bookmark does not duplicate it");
+assert.strictEqual(toasts[0].closed, undefined, "using a bookmark leaves it available");
+assert(api.openValidationLink(root, {
+	target: { classList: { contains(value) { return value === "sikb-validation-csv-source-link"; } },
+		dataset: { search: guid, message: "Tweede melding" } },
+	preventDefault() {}
+}));
+assert.strictEqual(toasts.length, 2, "separate message links leave separate toasts stacked");
+toasts[0].click({ target: { classList: { contains(value) {
+	return value === "sikb-validation-toast-close";
+} } } });
+assert.strictEqual(toasts[0].closed, true, "the X removes its own toast");
+assert.strictEqual(toasts[1].closed, undefined, "other message bookmarks remain open");
 const dataSelection = [];
 const analysisTab = {
 	vars(name) { return name === "key" ? "Analysis" : null; },
@@ -137,19 +191,38 @@ assert.deepStrictEqual(dataSelection.slice(-2), [["Data", true], ["Analysis", tr
 
 const callbacks = {};
 let rendered = 0;
+let refreshed = 0;
+const listVars = {};
 const list = {
-	vars(path, value) { return arguments.length === 2 ? value : false; },
+	vars(path, value) {
+		if(arguments.length === 2) return listVars[path] = value;
+		return listVars[path[0]];
+	},
 	chain(name, callback) { callbacks[name] = callback; },
+	inherited() { return true; },
+	_node: { clientWidth: 800 },
+	_body: { rowHeightChanged() { refreshed++; } },
 	render_() { rendered++; }
 };
 const alphaview = {
 	qs() { return list; }
 };
 const layoutRoot = {
+	up() { return null; },
 	qs() { return alphaview; }
 };
 api.enhanceValidationCsvData(layoutRoot);
 assert.strictEqual(rendered, 1, "the CSV facet renders its enhanced list directly");
 assert(callbacks.onColumnRenderCell && callbacks.onClick && callbacks.onDblClick,
 	"the data list receives the validation renderer and source navigation");
+const messageColumn = { getAttribute() { return "Melding"; } };
+callbacks.onColumnRenderCell.call(list, cell, "melding", messageColumn);
+assert.strictEqual(refreshed, 0, "rows must not be rebuilt during cell rendering");
+assert.strictEqual(animationFrames.length, 1, "the first message schedules a post-paint refresh");
+callbacks.onColumnRenderCell.call(list, cell, "melding", messageColumn);
+assert.strictEqual(animationFrames.length, 1, "subsequent message cells do not queue more refreshes");
+animationFrames.shift()();
+assert.strictEqual(refreshed, 0, "the first animation frame leaves the initial paint undisturbed");
+animationFrames.shift()();
+assert.strictEqual(refreshed, 1, "the second frame rebuilds the clipped cells once");
 console.log("SIKB validation CSV facet tests passed");

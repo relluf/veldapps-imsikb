@@ -1,10 +1,11 @@
-"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/js/nameOf/methods, vcl/Component, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select";
+"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/js/nameOf/methods, vcl/Component, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select, vcl/ui/Node";
 
 require("veldapps-ol/proj/RD");
 require("veldapps-imsikb/js/nameOf/methods");
 
 const ol = require("ol");
 const Component = require("vcl/Component");
+const Node = require("vcl/ui/Node");
 const Xml = require("veldapps-xml/index");
 const Parser = require("bxv/Parser");
 
@@ -94,7 +95,8 @@ locale_ns.prefixed(["Document.sikb"], {
         "-botova-overview.round": "Toetsronde",
         "-botova-overview.refresh": "Verversen",
         "-botova-overview.analyses": "Analyses",
-        "-botova-overview.map": "Toon op kaart"
+        "-botova-overview.map": "Toon op kaart",
+        "-botova-overview.retry": "Opnieuw proberen"
     },
     en: {
         "-summary.projects": "Projects",
@@ -141,7 +143,8 @@ locale_ns.prefixed(["Document.sikb"], {
         "-botova-overview.round": "Test run",
         "-botova-overview.refresh": "Refresh",
         "-botova-overview.analyses": "Analyses",
-        "-botova-overview.map": "Show on map"
+        "-botova-overview.map": "Show on map",
+        "-botova-overview.retry": "Try again"
     }
 });
 const locale = locale_ns.prefixed("Document");
@@ -2303,6 +2306,7 @@ function attachSikbProfileZoom(preview) {
         targetY: 0,
         targetScale: 1,
         frame: null,
+        rasterRefreshTimer: null,
         drag: null
     };
     let expectedProxyScrollTop = null;
@@ -2379,6 +2383,26 @@ function attachSikbProfileZoom(preview) {
             paintNow();
         }
     };
+    const refreshZoomRaster = () => {
+        state.rasterRefreshTimer = null;
+        if (!root._sikbProfileZoom || root._sikbProfileZoom.viewport !== viewport ||
+            root.querySelector(".sikb-profile-zoom-viewport") !== viewport) return;
+        if (state.frame) {
+            state.rasterRefreshTimer = window.setTimeout(refreshZoomRaster, 16);
+            return;
+        }
+        // Tear down the transform layer so the SVGs rasterize at the settled zoom scale.
+        const transform = content.style.transform;
+        content.style.willChange = "auto";
+        content.style.transform = "none";
+        content.offsetWidth;
+        content.style.transform = transform;
+    };
+    const scheduleRasterRefresh = () => {
+        content.style.willChange = "transform";
+        if (state.rasterRefreshTimer !== null) window.clearTimeout(state.rasterRefreshTimer);
+        state.rasterRefreshTimer = window.setTimeout(refreshZoomRaster, 450);
+    };
     const zoomAt = (scale, x, y) => {
         const previous = state.targetScale;
         const next = Math.max(minScale(), Math.min(5, scale));
@@ -2388,6 +2412,7 @@ function attachSikbProfileZoom(preview) {
         state.targetX = x - localX * next;
         state.targetY = y - localY * next;
         schedulePaint();
+        if (next !== previous) scheduleRasterRefresh();
     };
     const panBy = (dx, dy) => {
         state.targetX -= dx;
@@ -2395,10 +2420,12 @@ function attachSikbProfileZoom(preview) {
         schedulePaint();
     };
     const reset = () => {
+        const previous = state.targetScale;
         state.targetScale = 1;
         state.targetX = 0;
         state.targetY = 0;
         schedulePaint();
+        if (previous !== state.targetScale) scheduleRasterRefresh();
     };
     const fitLayout = (columns, rows, direction) => {
         const grid = content.querySelector(".sikb-profile-grid");
@@ -2411,6 +2438,7 @@ function attachSikbProfileZoom(preview) {
         const scale = Math.max(minScale(), Math.min(5,
             direction === "vertical" ? (viewport.clientHeight - 32) / visibleHeight :
                 (viewport.clientWidth - 32) / Math.max(grid.offsetWidth, 1)));
+        const previous = state.targetScale;
         state.targetScale = scale;
         state.targetX = (viewport.clientWidth - grid.offsetWidth * scale) / 2 - grid.offsetLeft * scale;
         state.targetY = 16 - firstTop * scale;
@@ -2424,6 +2452,7 @@ function attachSikbProfileZoom(preview) {
         state.y = state.targetY;
         paintNow();
         state.autoFit = true;
+        if (previous !== scale) scheduleRasterRefresh();
         return true;
     };
     const focusProfile = (card, followSource, evt) => {
@@ -2462,6 +2491,7 @@ function attachSikbProfileZoom(preview) {
 
         evt && evt.preventDefault && evt.preventDefault();
         evt && evt.stopPropagation && evt.stopPropagation();
+        const previousScale = state.targetScale;
         state.targetScale = next;
         state.targetX = targetLeft - localLeft * next;
         state.targetY = targetTop - localTop * next;
@@ -2498,6 +2528,7 @@ function attachSikbProfileZoom(preview) {
         } else {
             schedulePaint();
         }
+        if (previousScale !== next) scheduleRasterRefresh();
         return true;
     };
     const focusProfileFromEvent = evt => {
@@ -2612,6 +2643,7 @@ function attachSikbProfileZoom(preview) {
             if (state.frame && typeof window !== "undefined" && window.cancelAnimationFrame instanceof Function) {
                 window.cancelAnimationFrame(state.frame);
             }
+            if (state.rasterRefreshTimer !== null) window.clearTimeout(state.rasterRefreshTimer);
             if (root._sikbProfileZoom && root._sikbProfileZoom.viewport === viewport) {
                 root._sikbProfileZoom = null;
             }
@@ -3744,7 +3776,10 @@ function updateSikbFacetedFilterValueSelects(preview, renderState) {
 function setupSikbPreviewVclFilters(action, preview, profiles, stats, context, progressive) {
     const html = action.ud("#sikb_preview_html");
     html && html.setVisible(true);
-    action.ud("#sikb_preview_filter_panel").setVisible(true);
+    const filterPanel = action.ud("#sikb_preview_filter_panel");
+    if(!action.up("Tabs<Document>:root").vars(["sikb.preview.filterSidebarNode"])) {
+        filterPanel.setVisible(true);
+    }
     if(progressive) {
         SIKB_VCL_VALUE_SELECT_FILTERS.forEach(name => updateSikbFilterValueSelects(action, preview, name, []));
     } else {
@@ -3798,15 +3833,65 @@ function renderSikbPreviewHeader(context, profileTitle, fallbackText, registry) 
 function setSikbPreviewFiltersVisible(component, visible) {
 	const root = component.up("Tabs<Document>:root") || component.up(":root") || component;
 	const popup = root.qs("#popup-sikb-preview-filters");
+	const panel = root.qs("#sikb_preview_filter_panel");
 	const toggle = root.qs("#toggle-sikb-preview-filters");
     visible = visible === true;
-    if(!visible && popup) popup.close();
+    if(root.vars(["sikb.preview.filterSidebarNode"])) {
+        panel && panel.setVisible(visible);
+    } else if(!visible && popup) {
+        popup.close();
+    }
     toggle && toggle.setState && toggle.setState(visible);
     return visible;
 }
+function toggleSikbPreviewFilterLocation(button) {
+    const root = button.up("Tabs<Document>:root");
+    const panel = root && root.qs("#sikb_preview_filter_panel");
+    const popup = root && root.qs("#popup-sikb-preview-filters");
+    const sidebarNode = root && root.vars(["sikb.preview.filterSidebarNode"]);
+    if(!panel || !popup) return false;
+
+    if(sidebarNode) {
+        const visible = panel.isVisible();
+        panel.setParent(popup);
+        panel.removeClass("sikb-filter-sidebar");
+        panel.setVisible(true);
+        sidebarNode.destroy();
+        root.vars("sikb.preview.filterSidebarNode", null);
+        if(visible) {
+            button.setPressed(true);
+            popup.popup({ origin: button._origin || "bottom-left", dy: 4 }, button,
+                () => button.setPressed(false));
+        }
+        setSikbPreviewFiltersVisible(button, visible);
+        return true;
+    }
+
+    const importNode = button.app().qs("#node_import");
+    const tree = importNode && importNode.getParent();
+    if(!tree || !importNode.getTree || importNode.getTree() !== tree) return false;
+    const visible = popup.isVisible();
+    if(visible) popup.close();
+    const node = new Node(root);
+    node.set({
+        name: "sikb_preview_filter_sidebar",
+        classes: "root-invisible no-select sikb-filter-sidebar-node",
+        expandable: true,
+        expanded: true,
+        parent: tree,
+        index: importNode.getIndex() + 1
+    });
+    panel.setParent(node);
+    panel.addClass("sikb-filter-sidebar");
+    panel.setVisible(visible);
+    root.vars("sikb.preview.filterSidebarNode", node);
+    setSikbPreviewFiltersVisible(button, visible);
+    if(visible) scheduleSikbLargeFilterSuggestions(button, root.qs("#preview"));
+    return true;
+}
 function sikbProfileLayoutOf(preview) {
     const root = preview && preview.up && preview.up("Tabs<Document>:root");
-    const choice = root && root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 2 };
+    const choice = root && root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
     const direction = choice.direction === "vertical" ? "vertical" : "horizontal";
     const node = sikbPreviewContentNodeOf(preview);
     const viewport = node && node.querySelector(".sikb-profile-zoom-viewport");
@@ -3818,7 +3903,7 @@ function sikbProfileLayoutOf(preview) {
     const height = Math.max(1, (viewport && viewport.clientHeight || 800) - 32);
     const count = choice.count === "auto" ? Math.max(1, Math.min(5, Math.floor(
         direction === "horizontal" ? width / 360 : height / 340))) :
-        Math.max(1, Math.min(5, Number(choice.count || choice.columns || 2)));
+        Math.max(1, Math.min(5, Number(choice.count || choice.columns || 3)));
     const aspect = averageHeight / 640;
     const automatic = direction === "horizontal" ?
         Math.round(height / (width / count * aspect)) :
@@ -3828,8 +3913,8 @@ function sikbProfileLayoutOf(preview) {
         { columns: other, rows: count, direction: direction };
 }
 function syncSikbProfileLayoutOptions(root) {
-    const layout = root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 2 };
-    const selectedCount = layout.count || layout.columns || 2;
+    const layout = root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
+    const selectedCount = layout.count || layout.columns || 3;
     ["auto"].concat(SIKB_PROFILE_LAYOUT_COUNTS).forEach(count => {
         ["horizontal", "vertical"].forEach(direction => {
             const button = root.qs("#sikb-profile-layout-" + direction + "-" + count);
@@ -3860,6 +3945,22 @@ function setSikbProfileLayout(root, direction, count) {
     const state = preview.vars("sikb.preview.render-state");
     const layout = sikbProfileLayoutOf(preview);
     if (zoom && zoom.fitLayout(layout.columns, layout.rows, layout.direction) && state) state.layoutApplied = true;
+}
+function sikbProfileLayoutHotkeys() {
+    return SIKB_PROFILE_LAYOUT_COUNTS.reduce((hotkeys, count) => {
+        const keyCode = 48 + count;
+        hotkeys.push("Alt+Cmd+" + keyCode, "Shift+Alt+Cmd+" + keyCode);
+        return hotkeys;
+    }, []);
+}
+function setSikbProfileLayoutFromHotkey(root, evt) {
+    const tab = root && root.qs("#tab-preview");
+    const count = evt && evt.keyCode - 48;
+    if(!root || !root.isShowing() || !tab || !tab.isVisible() || !tab.isSelected() ||
+        SIKB_PROFILE_LAYOUT_COUNTS.indexOf(count) === -1) return false;
+    evt.preventDefault();
+    setSikbProfileLayout(root, evt.shiftKey ? "vertical" : "horizontal", count);
+    return true;
 }
 function updateSikbProfileGridColumns(preview) {
     const node = sikbPreviewContentNodeOf(preview);
@@ -4201,7 +4302,7 @@ function sikbValidationMessageText(message) {
     return (context ? context + ": " : "") + (text || textOf(message) || "Onbekende validatiemelding");
 }
 function sikbValidationMessageHtml(message) {
-    const text = sikbValidationMessageText(message);
+    const text = typeof message === "string" ? message : sikbValidationMessageText(message);
     const escape = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;")
         .replace(/>/g, "&gt;").replace(/\"/g, "&quot;").replace(/'/g, "&#39;");
     const links = [];
@@ -4214,14 +4315,16 @@ function sikbValidationMessageHtml(message) {
             index: position.index,
             length: position[0].length,
             html: "<a class='sikb-validation-source-link' href='#' data-line='" + Number(position[2]) +
-                "' data-column='" + Number(position[4]) + "'>" + escape(position[0]) + "</a>"
+                "' data-column='" + Number(position[4]) + "' data-message='" + escape(text) + "'>" +
+                escape(position[0]) + "</a>"
         });
     }
     while((guid = guidPattern.exec(text))) {
         links.push({
             index: guid.index,
             length: guid[0].length,
-            html: "<a class='sikb-validation-source-link' href='#' data-search='" + guid[1] + "'>" +
+            html: "<a class='sikb-validation-source-link' href='#' data-search='" + guid[1] +
+                "' data-message='" + escape(text) + "'>" +
                 escape(guid[0]) + "</a>"
         });
     }
@@ -4797,6 +4900,33 @@ function installSikbValidationSourceLinks(root, preview) {
         }
         if(!target) return;
         evt.preventDefault();
+        const message = target.getAttribute("data-message");
+        if(message) {
+            const toast = root.app().toast({
+                content: "<button type='button' aria-label='Sluiten' class='sikb-validation-toast-close' " +
+                    "style='float:right;margin:0 0 4px 12px;cursor:pointer'>×</button>" +
+                    "<div style='overflow-wrap:anywhere;white-space:normal'>" +
+                    sikbValidationMessageHtml(message) + "</div>",
+                timeout: false,
+                classes: "fade glassy"
+            });
+            const toastNode = toast.element.getNode();
+            toastNode.style.maxWidth = "350px";
+            toastNode.style.boxSizing = "border-box";
+            toast.element.on("click", event => {
+                let link = event.target;
+                while(link && link !== toastNode && !(link.classList &&
+                    (link.classList.contains("sikb-validation-toast-close") ||
+                        link.classList.contains("sikb-validation-source-link")))) {
+                    link = link.parentNode;
+                }
+                if(!link || link === toastNode) return;
+                if(link.classList.contains("sikb-validation-toast-close")) return toast.close();
+                event.preventDefault();
+                openSikbValidationSource(root, Number(link.getAttribute("data-line")),
+                    Number(link.getAttribute("data-column")), link.getAttribute("data-search"));
+            });
+        }
         openSikbValidationSource(root, Number(target.getAttribute("data-line")),
             Number(target.getAttribute("data-column")), target.getAttribute("data-search"));
     });
@@ -6405,6 +6535,8 @@ const botovaInputNodes = new WeakMap();
 const botovaPreparedSources = new WeakMap();
 const botovaTestingRuns = new WeakMap();
 const botovaOverviewLinks = new WeakMap();
+const botovaRetrying = new WeakMap();
+const botovaSummaryQueues = new WeakMap();
 const botovaAnalysisStates = new WeakMap();
 function botovaRun(parent, toets, id) {
     let runs = botovaTestingRuns.get(parent);
@@ -6483,7 +6615,7 @@ function botovaOverviewResultStatus(run) {
         const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
             node && node.getVar instanceof Function && node.getVar("resource") ||
             node && node.resource || {};
-        const text = resource.text || node && node.text;
+        const text = file.text || resource.text || node && node.text;
         if(!text) {
             unchecked = true;
             continue;
@@ -6499,6 +6631,108 @@ function botovaOverviewResultStatus(run) {
         }
     }
     return unchecked ? "unchecked" : "no-results";
+}
+function botovaRetryableFailure(run) {
+    if(run.status !== "error") return false;
+    const errors = run.files.filter(file => botovaFileKind(file) === "error");
+    if(!errors.length) return true;
+    return errors.every(file => {
+        const node = file.node;
+        const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
+            node && node.getVar instanceof Function && node.getVar("resource") ||
+            node && node.resource || {};
+        const message = String(file.text || resource.text || node && node.text || "").trim();
+        return !message || /^(?:no|BoToVa gaf geen toetsingsresultaat terug\.)$/i.test(message);
+    });
+}
+async function loadBotovaOverviewSummary(file) {
+    const node = await Promise.resolve(file.node);
+    const control = node && node.vars instanceof Function && node.vars("control") ||
+        node && node.getVar instanceof Function && node.getVar("control");
+    if(!control) throw new Error("Resultaatdocument is nog niet beschikbaar.");
+    if(control.forceLoad instanceof Function) await Promise.resolve(control.forceLoad());
+    let form = control.getForm instanceof Function && control.getForm();
+    for(let attempt = 0; !form && attempt < 400; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        form = control.getForm instanceof Function && control.getForm();
+    }
+    if(!form || !(form.vars instanceof Function)) {
+        throw new Error("Resultaatdocument kon niet worden geïnstantieerd.");
+    }
+    const ready = form.vars("parser-document-ready");
+    if(ready) await ready;
+    const result = form.vars(["parser-document-result"]);
+    if(!result) throw new Error("Het resultaatdocument is nog niet geparseerd.");
+    const context = createSikbObjectContext(result);
+    const report = collectSikbSampleTestingReport(result, context);
+    if(!report) return { status: "empty" };
+    const filtered = filterSikbSampleTestingReport(report, { showZero: false });
+    const worst = new Map();
+    (report.allRows || report.rows || []).forEach(row => {
+        (row.conclusions || []).filter(BotovaTesting.isInformativeTestingConclusion)
+            .map(BotovaTesting.toetsoordeelOfConclusion).filter(Boolean).forEach(oordeel => {
+                const key = oordeel.ID || oordeel.Omschrijving || oordeel.Afkorting;
+                if(key !== undefined) worst.set(key, oordeel);
+            });
+    });
+    const maxSeverity = Math.max(0, ...Array.from(worst.values(), oordeel =>
+        Number(oordeel.Volgorde) || 0));
+    const worstOordelen = Array.from(worst.values()).filter(oordeel =>
+        (Number(oordeel.Volgorde) || 0) === maxSeverity);
+    return {
+        status: "ready",
+        byOordeel: filtered.byOordeel,
+        testedSamples: filtered.testedRows.length,
+        totalSamples: report.samples.length,
+        analyses: filtered.rows.reduce((count, row) =>
+            count + (row.analyses || []).length, 0),
+        worst: worstOordelen
+    };
+}
+function ensureBotovaOverviewSummary(parent, file) {
+    if(file.summary) return;
+    file.summary = { status: "loading" };
+    const previous = botovaSummaryQueues.get(parent) || Promise.resolve();
+    const next = previous.catch(() => {}).then(async () => {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        let timeout;
+        try {
+            return await Promise.race([
+                loadBotovaOverviewSummary(file),
+                new Promise((resolve, reject) => {
+                    timeout = setTimeout(() => reject(new Error(
+                        "Het resultaatdocument is niet op tijd geladen.")), 120000);
+                })
+            ]);
+        } finally {
+            clearTimeout(timeout);
+        }
+    });
+    botovaSummaryQueues.set(parent, next);
+    next.then(summary => { file.summary = summary; }, error => {
+        file.summary = { status: "error", message: error && error.message || String(error) };
+    }).then(() => refreshBotovaTestingOverview(parent));
+}
+function renderBotovaOverviewSummary(file) {
+    const summary = file.summary;
+    if(!summary) return "";
+    if(summary.status === "loading") {
+        return "<div class='botova-overview-summary'><p>Toetsoordelen laden…</p></div>";
+    }
+    if(summary.status === "error") {
+        return "<div class='botova-overview-summary'><p>Samenvatting niet beschikbaar: " +
+            escapeBotovaToastText(summary.message) + "</p></div>";
+    }
+    if(summary.status !== "ready" || !summary.byOordeel.length) return "";
+    const badges = SikbSampleTestingRendering.renderBadgeItems(summary.worst.map(oordeel => ({
+        label: oordeel.Omschrijving || oordeel.Afkorting || "Toetsoordeel",
+        abbreviation: oordeel.Afkorting || oordeel.Omschrijving || "Oordeel",
+        color: oordeel.Kleur || "#64748b"
+    })));
+    return "<div class='botova-overview-summary'><p>Ergste toetsoordeel: " +
+        (badges || "—") + "</p><p>Analysemonsters " + summary.testedSamples +
+        " / " + summary.totalSamples + " · Analyses " + summary.analyses + "</p>" +
+        SikbSampleTestingRendering.renderReportSvg({ byOordeel: summary.byOordeel }) + "</div>";
 }
 function botovaAnalysisLabel(row) {
     const analysis = row.sourceAnalysis;
@@ -6645,6 +6879,7 @@ function renderBotovaTestingOverview(parent) {
     }
     const groups = new Map();
     const links = [];
+    const retrying = botovaRetrying.get(parent) || new Set();
     runs.forEach(run => {
         if(!groups.has(run.toets)) groups.set(run.toets, []);
         groups.get(run.toets).push(run);
@@ -6657,11 +6892,15 @@ function renderBotovaTestingOverview(parent) {
                 file.toets = toets;
                 const linkIndex = links.push(file) - 1;
                 const kind = botovaFileKind(file);
+                if(kind === "result" && file.informative === true) {
+                    ensureBotovaOverviewSummary(parent, file);
+                }
                 return "<button type='button' data-botova-file='" + linkIndex + "'>" +
                     escapeBotovaToastText(sikbLocale("-botova-overview." + kind + "-link")) +
                     "</button>" + (kind === "result" ?
                         "<button type='button' data-botova-analysis='" + linkIndex + "'>" +
-                        escapeBotovaToastText(sikbLocale("-botova-overview.analyses")) + "</button>" +
+                        escapeBotovaToastText(sikbLocale("-botova-overview.analyses")) + "</button>" : "") +
+                    (kind === "result" && file.informative === true ?
                         "<button type='button' data-botova-map='" + linkIndex + "'>" +
                         escapeBotovaToastText(sikbLocale("-botova-overview.map")) + "</button>" : "");
             }).join("");
@@ -6670,7 +6909,15 @@ function renderBotovaTestingOverview(parent) {
                 escapeBotovaToastText(sikbLocale("-botova-overview." + status)) +
                 "</span>" + (entries.length > 1 ? "<span class='botova-overview-round'>" +
                 escapeBotovaToastText(sikbLocale("-botova-overview.round")) + " " + (index + 1) +
-                "</span>" : "") + "<span class='botova-overview-files'>" + files + "</span></div>" +
+                "</span>" : "") + "<span class='botova-overview-files'>" + files + "</span>" +
+                (index === entries.length - 1 && botovaRetryableFailure(run) &&
+                    !retrying.has(toets) && !entries.some(entry => entry.status === "pending") ?
+                    "<button type='button' data-botova-retry='" +
+                    escapeBotovaToastText(toets) + "'>" +
+                    escapeBotovaToastText(sikbLocale("-botova-overview.retry")) +
+                "</button>" : "") + "</div>" +
+                run.files.filter(file => botovaFileKind(file) === "result" &&
+                    file.informative === true).map(renderBotovaOverviewSummary).join("") +
                 (run.files.some(file => file.uri === (botovaAnalysisStates.get(parent) || {}).uri) ?
                     renderBotovaAnalysisDetail(botovaAnalysisStates.get(parent)) : "");
         }).join("") + "</section>").join("");
@@ -6734,7 +6981,36 @@ function openBotovaOverviewFile(action, evt) {
     const parent = action.up instanceof Function && action.up("vcl/ui/Node-closeable");
     const refresh = target && target.closest && target.closest("[data-botova-refresh]");
     if(refresh && parent) {
+        (botovaTestingRuns.get(parent) || []).forEach(run => run.files.forEach(file => {
+            if(file.summary && file.summary.status === "error") delete file.summary;
+        }));
         refreshBotovaTestingOverview(parent);
+        evt.preventDefault && evt.preventDefault();
+        evt.stopPropagation && evt.stopPropagation();
+        return true;
+    }
+    const retry = target && target.closest && target.closest("[data-botova-retry]");
+    if(retry && parent) {
+        const toets = retry.getAttribute("data-botova-retry");
+        const runs = botovaTestingRuns.get(parent) || [];
+        const entries = runs.filter(run => run.toets === toets);
+        const last = entries[entries.length - 1];
+        const retrying = botovaRetrying.get(parent) || new Set();
+        if(last && botovaRetryableFailure(last) && !retrying.has(toets) &&
+            !entries.some(run => run.status === "pending")) {
+            const retryAction = action.ud instanceof Function &&
+                action.ud("#toetsen-aangepast-sikb") || action;
+            retrying.add(toets);
+            botovaRetrying.set(parent, retrying);
+            refreshBotovaTestingOverview(parent);
+            Promise.resolve().then(() => toetsBotovaSikb(retryAction, [toets]))
+                .catch(error => action.print instanceof Function &&
+                    action.print("BoToVa opnieuw proberen", error))
+                .finally(() => {
+                    retrying.delete(toets);
+                    refreshBotovaTestingOverview(parent);
+                });
+        }
         evt.preventDefault && evt.preventDefault();
         evt.stopPropagation && evt.stopPropagation();
         return true;
@@ -6758,7 +7034,7 @@ function openBotovaOverviewFile(action, evt) {
     const file = files[Number(button.getAttribute(analysis ?
         "data-botova-analysis" : map ? "data-botova-map" : "data-botova-file"))];
     if(!file) return false;
-    if(map && botovaFileKind(file) !== "result") return false;
+    if(map && (botovaFileKind(file) !== "result" || file.informative !== true)) return false;
     evt.preventDefault && evt.preventDefault();
     evt.stopPropagation && evt.stopPropagation();
     if(analysis) {
@@ -6847,14 +7123,15 @@ function botovaResponseErrorText(error) {
 }
 function openBotovaErrorNode(parent, toets, resultId, index, message) {
     const uri = "/BoToVa-fout-T" + toets + "-" + resultId + "-" + index.toString(36) + ".txt";
+    const text = botovaResponseErrorText(message);
     const node = O({
         uri: uri,
-        text: botovaResponseErrorText(message),
+        text: text,
         parent: parent,
         selected: false
     });
     markBotovaNodeExpandable(parent);
-    return { kind: "error", node: node, uri: uri };
+    return { kind: "error", node: node, uri: uri, text: text };
 }
 function recordBotovaRunFiles(parent, run, files, error, runs, startIndex, action) {
     botovaRunFinished(parent, run, files, error);
@@ -6951,6 +7228,22 @@ function botovaTestingProgressToast(action, name, toetsingen, options) {
         }
     };
 }
+function activateBotovaTestingPreview(node) {
+    const tree = node && node.getTree instanceof Function && node.getTree();
+    if(tree && tree.setSelection instanceof Function) tree.setSelection([node]);
+    const selectTab = attempts => {
+        const control = node && node.getVar instanceof Function && node.getVar("control");
+        const form = control && control.getForm instanceof Function && control.getForm();
+        const tab = form && form.qs instanceof Function && form.qs("#tab-preview");
+        if(tab && (!(tab.getVisible instanceof Function) || tab.getVisible())) {
+            tab.setSelected(true);
+            return;
+        }
+        if(!form && control && control.forceLoad instanceof Function) control.forceLoad();
+        if(attempts > 0) setTimeout(() => selectTab(attempts - 1), 25);
+    };
+    selectTab(400);
+}
 async function openPreparedBotovaSikb(action, prepared = prepareBotovaSikb(action), options = {}) {
     if(!prepared) return null;
     const sourceNode = options.sourceNode || action.up("vcl/ui/Node-closeable");
@@ -6980,7 +7273,8 @@ async function openPreparedBotovaSikb(action, prepared = prepareBotovaSikb(actio
         params: {
             instance: { id: id, naam: name, omschrijving: "BoToVa heen" },
             resource: { uri: id, text: prepared.xml, generated: Date.now(),
-                botovaPrepared: true, botovaHash: hash }
+                botovaPrepared: true, botovaHash: hash },
+            ...(options.preview ? { tabToken: "tab-preview" } : {})
         }
     };
     const opening = new Promise((resolve, reject) => {
@@ -7044,7 +7338,7 @@ function toetsBotovaSikb(action, toetsingen) {
             const currentIsUnchanged = existingInput && ace.vars(["dirty"]) === undefined &&
                 (!resource.botovaHash || resource.botovaHash === hash);
             const parentNode = currentIsUnchanged ? currentNode : openPreparedBotovaSikb(action,
-                entry.prepared, { sourceNode: sourceNode, hash: hash, select: false });
+                entry.prepared, { sourceNode: sourceNode, hash: hash, select: false, preview: true });
             return Promise.resolve(parentNode).then(parent => ({
                 parent: parent, hash: hash, entry: entry
             }));
@@ -7053,6 +7347,7 @@ function toetsBotovaSikb(action, toetsingen) {
         if(!result) return null;
         const { parent, hash, entry } = result;
         if(!existingInput && botovaPreparedSources.get(sourceNode) === entry) entry.node = parent;
+        activateBotovaTestingPreview(parent);
         if(parent !== loadingNode) {
             setBotovaTestingNodeLoading(parent, true);
             setBotovaTestingNodeLoading(loadingNode, false);
@@ -7078,14 +7373,16 @@ function toetsBotovaSikb(action, toetsingen) {
                         const openings = parts.map(s => s.split("\n")).map(a => {
                             const uri = "/" + a[0].replace(/\.xml$/i,
                                 "-" + resultId + "-" + index.toString(36) + ".xml");
+                            const text = a.slice(1).join("");
                             const node = O({
                                 uri: uri,
-                                text: a.slice(1).join(""),
+                                text: text,
                                 parent,
                                 selected: false
                             });
                             markBotovaNodeExpandable(parent);
-                            return { kind: /-log-/i.test(a[0]) ? "log" : "result", uri: uri, node: node };
+                            return { kind: /-log-/i.test(a[0]) ? "log" : "result",
+                                uri: uri, node: node, text: text };
                         });
                         return recordBotovaRunFiles(parent, runs[index], openings, false,
                             runs, startIndex, action);
@@ -7227,8 +7524,25 @@ function openBotovaTestingResults(action) {
 			popup: "popup-sikb-preview-filters",
 			index: 1,
 			attributes: {
-				title: "Filteren en sorteren"
+				title: "Filteren en sorteren; Alt+klik verplaatst het paneel"
 			},
+            onClick(evt) {
+                if(isAltEvent(evt)) {
+                    toggleSikbPreviewFilterLocation(this);
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    return false;
+                }
+                if(this.up("Tabs<Document>:root").vars(["sikb.preview.filterSidebarNode"])) {
+                    const panel = this.ud("#sikb_preview_filter_panel");
+                    const visible = !panel.isVisible();
+                    setSikbPreviewFiltersVisible(this, visible);
+                    if(visible) scheduleSikbLargeFilterSuggestions(this, this.ud("#preview"));
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    return false;
+                }
+            },
 			// onLoad() {
 			// 	this.setIndex(1);
 			// 	return this.inherited(arguments);
@@ -7264,6 +7578,14 @@ function openBotovaTestingResults(action) {
 		["vcl/ui/Group", ("sikb_preview_filter_panel"), {
 			classes: "sikb-vcl-filter-panel",
 			visible: false,
+            css: {
+                "&.sikb-filter-sidebar": "box-sizing:border-box;width:100%;max-width:100%;padding:8px 12px 12px;white-space:normal;text-align:left;",
+                "&.sikb-filter-sidebar .sikb-filter-header": "padding:6px 0 8px;text-align:center;",
+                "&.sikb-filter-sidebar .sikb-filter-header .sikb-filter-loaded": "font-size:0.8em;font-weight:normal;",
+                "&.sikb-filter-sidebar .sikb-filter-group": "display:block;max-width:100%;",
+                "&.sikb-filter-sidebar .sikb-filter-group > .container": "box-sizing:border-box;padding:4px 0 8px 18px;",
+                "&.sikb-filter-sidebar .sikb-filter-group input:not([type='checkbox']), &.sikb-filter-sidebar .sikb-filter-group select": "box-sizing:border-box;max-width:100%;"
+            },
 			onDispatchChildEvent(component, name, evt, f, args) {
 				dispatchSikbVclFilterEvent(this, component, name);
 				return this.inherited(arguments);
@@ -7515,6 +7837,14 @@ function openBotovaTestingResults(action) {
 		}
 	}]
 )).concat([
+
+	["vcl/Action", ("sikb-profile-layout-hotkeys"), {
+        hotkey: sikbProfileLayoutHotkeys(),
+        hotkeyPreventsDefault: false,
+        on(evt) {
+            return setSikbProfileLayoutFromHotkey(this.up("Tabs<Document>:root"), evt);
+        }
+    }],
 
 	[("#popup-document-options"), {
 		classes: "sikb-profile-layout-menu",

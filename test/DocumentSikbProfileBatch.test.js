@@ -105,12 +105,23 @@ const previewNode = {
         viewport : gridLayout; }
 };
 let chosenLayout;
+let showing = true;
+let previewSelected = true;
+const previewTab = {
+    isVisible() { return true; },
+    isSelected() { return previewSelected; }
+};
 const rootLayout = {
+    isShowing() { return showing; },
     vars(name, value) {
         if(Array.isArray(name)) return chosenLayout;
         chosenLayout = value;
     },
-    qs(selector) { return selector === "#preview" ? previewLayout : buttons[selector]; }
+    qs(selector) {
+        if(selector === "#preview") return previewLayout;
+        if(selector === "#tab-preview") return previewTab;
+        return buttons[selector];
+    }
 };
 const previewLayout = {
     up() { return rootLayout; },
@@ -118,10 +129,12 @@ const previewLayout = {
 };
 const layoutHelpers = new Function("SIKB_PROFILE_LAYOUT_COUNTS", "sikbPreviewContentNodeOf",
     "attachSikbProfileZoom", "refreshSikbProfileZoom", "sikbProfilePlaceholderHeight",
-    source.slice(layoutStart, layoutEnd) + "\nreturn { setSikbProfileLayout, updateSikbProfileGridColumns, sikbProfileLayoutOf };")(
+    source.slice(layoutStart, layoutEnd) + "\nreturn { setSikbProfileLayout, updateSikbProfileGridColumns, sikbProfileLayoutOf, syncSikbProfileLayoutOptions, sikbProfileLayoutHotkeys, setSikbProfileLayoutFromHotkey };")(
         counts, () => previewNode, () => {}, () => {}, () => 580);
 layoutHelpers.updateSikbProfileGridColumns(previewLayout);
-assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(2,minmax(0,1fr))");
+assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(3,minmax(0,1fr))");
+layoutHelpers.syncSikbProfileLayoutOptions(rootLayout);
+assert.strictEqual(selected["horizontal-3"], true, "de standaardkeuze is Horizontaal 3");
 layoutHelpers.setSikbProfileLayout(rootLayout, "horizontal", 4);
 assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(4,minmax(0,1fr))");
 assert.deepStrictEqual(fitCalls, [[4, 3, "horizontal"]]);
@@ -161,6 +174,38 @@ previewLayout.vars = () => ({ matches: [{}] });
 layoutHelpers.updateSikbProfileGridColumns(previewLayout);
 assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(1,minmax(0,1fr))",
     "één filterresultaat krijgt één kolom, onafhankelijk van het aantal lazy kaders");
+
+assert.deepStrictEqual(layoutHelpers.sikbProfileLayoutHotkeys(), [
+    "Alt+Cmd+49", "Shift+Alt+Cmd+49",
+    "Alt+Cmd+50", "Shift+Alt+Cmd+50",
+    "Alt+Cmd+51", "Shift+Alt+Cmd+51",
+    "Alt+Cmd+52", "Shift+Alt+Cmd+52",
+    "Alt+Cmd+53", "Shift+Alt+Cmd+53"
+], "Option+Cmd gebruikt de VCL-keycodes van de cijfertoetsen 1–5");
+assert.match(source, /hotkey: sikbProfileLayoutHotkeys\(\)/);
+assert.match(source, /hotkeyPreventsDefault: false/);
+previewLayout.vars = () => ({ matches: Array.from({ length: 910 }, () => ({ profile: {} })) });
+let prevented = 0;
+const keyEvent = (keyCode, shiftKey) => ({
+    keyCode, shiftKey,
+    preventDefault() { prevented++; }
+});
+assert.strictEqual(layoutHelpers.setSikbProfileLayoutFromHotkey(rootLayout, keyEvent(51, false)), true);
+assert.deepStrictEqual(chosenLayout, { direction: "horizontal", count: 3 });
+assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(3,minmax(0,1fr))");
+assert.strictEqual(layoutHelpers.setSikbProfileLayoutFromHotkey(rootLayout, keyEvent(53, true)), true);
+assert.deepStrictEqual(chosenLayout, { direction: "vertical", count: 5 });
+assert.strictEqual(selected["vertical-5"], true);
+assert.strictEqual(prevented, 2);
+showing = false;
+assert.strictEqual(layoutHelpers.setSikbProfileLayoutFromHotkey(rootLayout, keyEvent(49, false)), false,
+    "een verborgen document reageert niet op de sneltoets");
+showing = true;
+previewSelected = false;
+assert.strictEqual(layoutHelpers.setSikbProfileLayoutFromHotkey(rootLayout, keyEvent(49, false)), false,
+    "een andere documenttab reageert niet op de sneltoets");
+previewSelected = true;
+assert.strictEqual(prevented, 2, "niet-actieve views blokkeren geen browsersneltoets");
 
 const focusStart = source.indexOf("function openSikbPreviewInstance(");
 const focusEnd = source.indexOf("function isSikbPreviewFilterEvent(", focusStart);
