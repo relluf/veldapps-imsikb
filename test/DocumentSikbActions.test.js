@@ -10,6 +10,76 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	"../src/ol/layers/Testing.js"), "utf8");
 
 {
+	const start = testingLayerSource.indexOf("const toetsoordeelSeverity =");
+	const end = testingLayerSource.indexOf("const testingFeatureStyle =", start);
+	assert(start >= 0 && end > start);
+	const chooseLayer = new Function(testingLayerSource.slice(start, end) +
+		"; return defaultParamGroupForDepth;")();
+	const group = (name, oordeel) => ({
+		name,
+		features: [{ get(key) {
+			assert.equal(key, "toetsoordelen");
+			return [oordeel];
+		} }]
+	});
+	const toetsoordelen = require("../src/current/imsikb0101/Toetsoordelen.json");
+	const oordeel = id => toetsoordelen.find(item => item.ID === id);
+	const red = group("Metalen", oordeel(69));
+	const purple = group("Overige verontreinigingen", oordeel(56));
+	assert.equal(chooseLayer({ paramGroups: [red, purple] }), purple,
+		"at equal severity the purple testing layer should be selected, even if listed last");
+	assert.equal(chooseLayer({ paramGroups: [purple, red] }), purple,
+		"the selection should not depend on param-group order");
+	const mildPurple = group("Mild", oordeel(55));
+	assert.equal(chooseLayer({ paramGroups: [mildPurple, red] }), red,
+		"the actual assessment level takes precedence over color");
+	const visibility = {};
+	[red, purple].forEach(paramGroup => {
+		paramGroup.layer = { setVisible(value) { visibility[paramGroup.name] = value; } };
+		paramGroup.source = {};
+	});
+	const depth = {
+		key: "bovengrond", name: "Grond - bovengrond", features: [], source: {},
+		layer: { setVisible() {} }, paramGroups: [red, purple]
+	};
+	const nodes = {};
+	const layerNeeded = { execute({ layer }) {
+		const config = Object.assign({}, layer);
+		const input = { checked: config.checked };
+		if(layer.exclusive) {
+			config.checked = !config.checked;
+			input.checked = config.checked;
+			layer.layer.setVisible(config.checked);
+		}
+		const node = {
+			vars(name) { return name === "layer" ? config : null; },
+			getNode() { return { qs() { return input; } }; }
+		};
+		nodes[layer.name] = { config, input };
+		return node;
+	} };
+	const addStart = testingLayerSource.indexOf("const addToMap =");
+	const addEnd = testingLayerSource.indexOf("\n\treturn {", addStart);
+	assert(addStart >= 0 && addEnd > addStart);
+	const addToMap = new Function("createLayerForItems", "testingLayerKeyForItems",
+		"testingDocumentUrisForItems", "defaultParamGroupForDepth",
+		"cleanupLegacyTestingNodes", "documentPathForInfo", "testingLegendForFeatures",
+		testingLayerSource.slice(addStart, addEnd) + "; return addToMap;")(
+		() => ({ layer: {}, rootSource: {}, rootFeatures: [{}], depthItems: [depth] }),
+		() => "test-layer", () => [], chooseLayer, () => {}, () => [], () => []
+	);
+	const OL = { qs() { return layerNeeded; }, vars() { return {}; } };
+	assert.equal(addToMap(OL, { name: "bron.xml" }, [{}]), 1);
+	assert.equal(nodes[red.name].input.checked, false);
+	assert.equal(nodes[purple.name].input.checked, true);
+	assert.equal(nodes[red.name].config.checked, false);
+	assert.equal(nodes[purple.name].config.checked, true);
+	assert.equal(visibility[red.name], false);
+	assert.equal(visibility[purple.name], true,
+		"the map action overrides restored layer state with the worst assessment");
+}
+
+{
 	const start = source.indexOf("function setBotovaTestingNodeLoading(node, active)");
 	const end = source.indexOf("function markBotovaNodeExpandable(node)", start);
 	assert(start >= 0 && end > start);
@@ -50,6 +120,7 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 		nodeForComponent: () => currentNode,
 		parsedSikbDocumentsFor: () => docs,
 		parsedSikbDocumentForNode: node => docs.find(doc => doc.node === node) || null,
+		parsedSikbDocumentForNodeReady: async node => docs.find(doc => doc.node === node) || null,
 		isSikbTestingResult: result => !!result.testing,
 		nodeContains(parent, node) {
 			while(node) {
@@ -62,7 +133,7 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 		SikbTestingLayers: {
 			matchTestingItems(testDocs, sourceDocs) {
 				matched = { testDocs, sourceDocs };
-				return [{}];
+				return sourceDocs.length ? [{}] : [];
 			},
 			addToMap: () => 1
 		},
@@ -80,13 +151,79 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 		source.slice(start, end) + "\nreturn addSikbTestingLayersToMap;")(...Object.values(dependencies));
 	const action = { up: () => docs.find(doc => doc.node === currentNode).root };
 	const OL = { qs: () => ({}), vars: () => ({}), udown: () => null };
-	assert.equal(await add(OL, action, docs[2].result, docs[2].info), 1);
+	assert.deepEqual(await add(OL, action, docs[2].result, docs[2].info),
+		{ count: 1, info: docs[0].info });
 	assert.deepEqual(matched.testDocs, docs.slice(2), "both result nodes remain available for mapping");
 	assert.deepEqual(matched.sourceDocs, [docs[0]], "nested result nodes use the original XML geometry source");
 	currentNode = inputNode;
-	assert.equal(await add(OL, action, docs[1].result, docs[1].info), 1);
+	assert.deepEqual(await add(OL, action, docs[1].result, docs[1].info),
+		{ count: 1, info: docs[0].info });
 	assert.deepEqual(matched.sourceDocs, [docs[0]], "the BoToVa-heen node also uses its original source");
+	currentNode = resultNode;
+	const withoutSource = docs.shift();
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info)).count, 0,
+		"a loaded BoToVa input is never substituted for the original geometry source");
+	assert.deepEqual(matched.sourceDocs, [],
+		"nested testing results cannot fall back to unrelated open documents");
+	docs.unshift(withoutSource);
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+	const start = source.indexOf("async function parsedSikbDocumentForNodeReady(");
+	const end = source.indexOf("function parsedSikbDocumentsFor(", start);
+	assert(start >= 0 && end > start);
+	let parsed = null;
+	let loaded = 0;
+	const form = { vars(name) { return name === "parser-document-ready" ? Promise.resolve() : null; } };
+	const control = {
+		forceLoad() { loaded++; parsed = { result: { source: true } }; },
+		getForm() { return form; }
+	};
+	const node = { vars() { return control; } };
+	const ready = new Function("parsedSikbDocumentForNode", source.slice(start, end) +
+		"; return parsedSikbDocumentForNodeReady;")(() => parsed);
+	ready(node).then(doc => {
+		assert.equal(loaded, 1, "the original SIKB form loads before matching geometries");
+		assert.equal(doc, parsed);
+	}).catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+{
+	const start = source.indexOf("async function showSikbOnMap(");
+	const end = source.indexOf("let botovaResultSequence", start);
+	assert(start >= 0 && end > start);
+	let activated = 0;
+	let added = 0;
+	let navigation = 0;
+	let navigationKeys;
+	const OL = {
+		vars() { return {}; },
+		ud() { return { execute(options) { navigation++; navigationKeys = options.keys; } }; }
+	};
+	const menubar = { udr() { return activated ? OL : null; } };
+	const action = {
+		vars() { return { testing: true }; },
+		ud() { return menubar; },
+		app() { return { toast() {} }; }
+	};
+	const dependencies = {
+		yieldSikbPreviewPaint: async () => {}, sikbModelOfResult: () => {},
+		isAltEvent: () => false, activateSikbMapSection: () => { activated++; },
+		documentMapInfoFor: () => ({ name: "source.xml" }),
+		addSikbTestingLayersToMap: async () => { added++; return { count: 1, info: { name: "source.xml" } }; },
+		sikbMapLayerKeysForMode: info => [info.name],
+		documentUriFor: () => "source.xml", js: { sf: () => "Klaar" }
+	};
+	const show = new Function(...Object.keys(dependencies), source.slice(start, end) +
+		"; return showSikbOnMap;")(...Object.values(dependencies));
+	show(action, "testing").then(() => {
+		assert.equal(activated, 1, "the context action opens the map section");
+		assert.equal(added, 1, "the context action adds the testing layer after opening the map");
+		assert.equal(navigation, 1, "the map focuses the newly added layer");
+		assert.deepEqual(navigationKeys, ["source.xml"],
+			"map navigation targets the source-owned testing layer");
+	}).catch(error => { console.error(error); process.exitCode = 1; });
+}
 
 assert.match(source,
 	/\[\("#popup-document-actions"\), \[[\s\S]*\("import-sikb-onderzoek-menu-item"\)[\s\S]*action: "import-sikb-onderzoek"/,
@@ -680,6 +817,7 @@ assert.match(source,
 	const end = source.indexOf("function resolveSampleBoreholes", start);
 	const analysisTarget = { ids: ["_66666666-6666-6666-6666-666666666666"] };
 	const fieldSample = { ids: ["_77777777-7777-7777-7777-777777777777"] };
+	let sampleResolutions = 0;
 	const ensureProfileGuids = new Function("uniqueObjects", "resolveCharacteristicTargets",
 		"ensureAnalysesByTargetIndex", "collectByReferenceKeys",
 		"cachedIdKeysOf", "featureOfInterestTargetsOf", "resolveSampleBoreholes", "cachedIdentifiedObjects", source.slice(start, end) +
@@ -689,7 +827,10 @@ assert.match(source,
 		context => context.analysesByTargetKey = context.analysesByTargetKey || {},
 		(context, map, targets) => map.get(targets[0]) || [],
 		(context, object) => object.ids || [],
-		() => [analysisTarget], () => [{ sample: fieldSample, borehole: boreholeA }],
+		() => [analysisTarget], () => {
+			sampleResolutions++;
+			return [{ sample: fieldSample, borehole: boreholeA }];
+		},
 		(context, object) => [object]
 	);
 	const boreholeA = { ids: ["_11111111-1111-1111-1111-111111111111"] };
@@ -714,6 +855,11 @@ assert.match(source,
 	assert.ok(!ensureProfileGuids(context, { borehole: boreholeB, intervals: [] })
 		.includes("55555555-5555-5555-5555-555555555555"),
 		"an analysis GUID should not select a different nearby profile");
+	const anotherAnalysis = { ids: ["_88888888-8888-8888-8888-888888888888"] };
+	analysesByTargetKey.set(boreholeA, [analysis, anotherAnalysis]);
+	ensureProfileGuids(context, { borehole: boreholeA, intervals: [] });
+	assert.strictEqual(sampleResolutions, 1,
+		"GUID preparation reuses sample-to-borehole pairs across different analyses");
 	assert.deepEqual(ensureProfileGuids({ legacy: true }, {
 		borehole: boreholeA, intervals: [{ target: fieldSample }]
 	}), ["11111111-1111-1111-1111-111111111111", "77777777-7777-7777-7777-777777777777"],
@@ -1180,8 +1326,10 @@ assert.doesNotMatch(source,
 	/action\.ud\("#tab-preview"\)\.setVisible\(!isValidationResult\)/,
 	"SIKB validation results should not hide the Weergave tab");
 assert.match(source,
-	/function focusSikbMapNode\([\s\S]*node\.setTimeout\("fit-sikb-map-node", \(\) => \{[\s\S]*map\.updateSize\(\);[\s\S]*extentOfSikbMapNode\(node\)[\s\S]*map\.getView\(\)\.fit\(extent,[\s\S]*\}, 250\);/,
-	"SIKB map focus should wait for the activated map layout and fit the combined document extent");
+	/await OL\.ud\("#ol-document-added"\)\.execute\(\{\s*keys: sikbMapLayerKeysForMode\(info, mode\), restored: evt && evt\.restored === true\s*\}\)/,
+	"successful SIKB additions delegate layout, selection and label zoom to the shared map action");
+assert.doesNotMatch(source, /focusSikbMapNode|fit-sikb-map-node|extentOfSikbMapNode/,
+	"SIKB no longer owns a separate navigation or delayed-fit implementation");
 assert.match(source,
 	/workspace: \{[\s\S]*layerType\(root\)[\s\S]*isSikbTestingResult[\s\S]*\? "testing" : null[\s\S]*addToMap\(root, layerType, evt\)[\s\S]*showSikbOnMap\(action, layerType, evt\)/,
 	"SIKB testing documents should expose a semantic testing layer type to the map workspace");

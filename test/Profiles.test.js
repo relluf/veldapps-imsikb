@@ -390,4 +390,39 @@ const investigationPhases = imsikbTables["sikb.OnderzoeksfaseType_c"].Onderzoeks
 assert.strictEqual(investigationReasons.find(item => item.ID === 12).Omschrijving, "Onbekend");
 assert.strictEqual(investigationPhases.find(item => item.ID === 4).Omschrijving, "OO fase");
 
+{
+	const borehole = { "@_gml:id": "borehole" };
+	let relationReads = 0;
+	const sample = { "@_gml:id": "sample" };
+	const relations = [{ "sam:SamplingFeatureComplex": {
+		"sam:role": { "@_xlink:href": "urn:immetingen:RelatedSamplingFeatureRollen:id:6" },
+		"sam:relatedSamplingFeature": { "@_xlink:href": "#borehole" }
+	} }];
+	Object.defineProperty(sample, "sam:relatedSamplingFeature", {
+		get() { relationReads++; return relations; }
+	});
+	const analyses = Array.from({ length: 200 }, (_, index) => ({
+		"@_gml:id": "analysis-" + index,
+		"om:featureOfInterest": { "@_xlink:href": "#sample" }
+	}));
+	const context = {
+		objects: { analyses }, objectIndex: { sample, borehole },
+		sampleIndex: { sample }, boreholeIndex: { borehole }, idKeysCache: new WeakMap()
+	};
+	Profiles.ensureAnalysesByTargetIndex(context);
+	assert.strictEqual(context.analysesByTargetKey.borehole.length, analyses.length);
+	assert.strictEqual(context.analysesByTargetKey.sample.length, analyses.length);
+	assert.strictEqual(context.sampleBoreholePairsCache.get(sample)[0].borehole, borehole);
+	assert(relationReads <= 2, "analyses that share a sample must resolve its borehole relation once");
+	const previousReads = relationReads;
+	context.analysesByTargetKey = null;
+	Profiles.ensureAnalysesByTargetIndex(context);
+	assert.strictEqual(relationReads, previousReads, "the shared context retains proven sample relations");
+	const collected = Profiles.collectByReferenceKeys(context, {
+		sample: analyses, "#sample": analyses
+	}, [sample, sample]);
+	assert.deepStrictEqual(Array.from(collected), analyses,
+		"reference aliases deduplicate linearly while preserving original source order");
+}
+
 console.log("SIKB profile tests passed");

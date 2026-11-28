@@ -43,9 +43,9 @@ async function run() {
     const helpers = new Function(
         "createSikbObjectContext", "collectSikbSampleTestingReport",
         "filterSikbSampleTestingReport", "SikbSampleTestingRendering", "BotovaTesting",
-        "refreshBotovaTestingOverview", "escapeBotovaToastText",
+        "refreshBotovaTestingOverview", "escapeBotovaToastText", "sikbLocale",
         "const botovaSummaryQueues = new WeakMap();" + source.slice(start, end) +
-        "; return { loadBotovaOverviewSummary, ensureBotovaOverviewSummary, renderBotovaOverviewSummary };"
+        "; return { loadBotovaOverviewSummary, ensureBotovaOverviewSummary, renderBotovaOverviewSummary, formatBotovaDuration };"
     )(
         value => { assert.equal(value, result); return { xml: value }; },
         value => { assert.equal(value, result); return report; },
@@ -65,7 +65,10 @@ async function run() {
             toetsoordeelOfConclusion: conclusion => conclusion === worstConclusion ? worst : mild
         },
         () => { calls.refresh++; },
-        value => String(value)
+        value => String(value),
+        key => ({ "-botova-overview.duration": "Toetsduur", "-botova-duration.less-than-second": "<1 s",
+            "-botova-duration.day": "d", "-botova-duration.hour": "u",
+            "-botova-duration.minute": "min", "-botova-duration.second": "s" })[key] || key
     );
 
     helpers.ensureBotovaOverviewSummary(parent, file);
@@ -82,6 +85,18 @@ async function run() {
     assert.match(html, /Ergste toetsoordeel: Industrie/);
     assert.match(html, /Analysemonsters 2 \/ 3/);
     assert.match(html, /<svg>2<\/svg>/);
+    assert.doesNotMatch(html, /Toetsduur/, "restored rounds without timing never invent zero seconds");
+    assert.equal(helpers.formatBotovaDuration(400), "<1 s");
+    assert.equal(helpers.formatBotovaDuration(4000), "4 s");
+    assert.equal(helpers.formatBotovaDuration(65000), "1 min 5 s");
+    assert.equal(helpers.formatBotovaDuration(3661000), "1 u 1 min 1 s");
+    assert.equal(helpers.formatBotovaDuration(86400000), "1 d");
+    assert.equal(helpers.formatBotovaDuration(NaN), "");
+    assert.equal(helpers.formatBotovaDuration(-1), "");
+    const timed = helpers.renderBotovaOverviewSummary(file, { startedAt: 100, finishedAt: 65100 });
+    assert.match(timed, /Analyses 3 · Toetsduur: 1 min 5 s/);
+    assert.doesNotMatch(helpers.renderBotovaOverviewSummary(file, { startedAt: 100 }), /Toetsduur/);
+
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

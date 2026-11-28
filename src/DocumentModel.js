@@ -50,21 +50,28 @@ define(function(require) {
 	const idKeysOf = obj => {
 		if(!obj || typeof obj !== "object") return [];
 
+		const measurementIdentification = obj["immetingen:identification"];
+		const sikbIdentification = obj["imsikb0101:identification"];
+		const measurementId = measurementIdentification == null ? undefined :
+			measurementIdentification["immetingen:NEN3610ID"];
+		const sikbId = sikbIdentification == null ? undefined : sikbIdentification["immetingen:NEN3610ID"];
+		const directId = obj["immetingen:NEN3610ID"];
+
 		const keys = [
 			obj["@_gml:id"],
 			obj["@gml:id"],
 			obj["gml:id"],
 			obj.gml_id,
-			textOf(get("immetingen:identification", obj)),
-			textOf(get("imsikb0101:identification", obj)),
-			textOf(get("immetingen:identification.immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("imsikb0101:identification.immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("immetingen:lokaalID", obj)),
-			textOf(get("lokaalID", obj)),
-			textOf(get("immetingen:name", obj)),
-			textOf(get("imsikb0101:name", obj)),
-			textOf(get("name", obj)),
+			textOf(measurementIdentification),
+			textOf(sikbIdentification),
+			textOf(measurementId == null ? undefined : measurementId["immetingen:lokaalID"]),
+			textOf(sikbId == null ? undefined : sikbId["immetingen:lokaalID"]),
+			textOf(directId == null ? undefined : directId["immetingen:lokaalID"]),
+			textOf(obj["immetingen:lokaalID"]),
+			textOf(obj["lokaalID"]),
+			textOf(obj["immetingen:name"]),
+			textOf(obj["imsikb0101:name"]),
+			textOf(obj["name"]),
 			obj["@_id"],
 			obj["@id"],
 			obj.id

@@ -20,6 +20,89 @@ const testing = loadAmd(src("botova/Testing.js"), {
 	"json!../9.1.0/Analyseparameter-groep": require(src("9.1.0/Analyseparameter-groep.json"))
 });
 
+{
+	const sourceGeometry = { coordinates: [101000, 472000] };
+	const sourceFeature = { getGeometry: () => sourceGeometry, get: () => null };
+	const sourceEntry = {
+		sample: { "@_gml:id": "monster-12" }, name: "Monster 12", features: [sourceFeature]
+	};
+	const unrelatedEntry = {
+		sample: { "@_gml:id": "monster-13" }, name: "Monster 13", features: []
+	};
+	const judgment = { ID: 69 };
+	const resultEntry = {
+		sample: { "@_gml:id": "monster-12" }, keys: ["monster-12"], name: "Monster 12",
+		mapToetsoordelen: [judgment], informativeToetsoordelen: [judgment], toetsoordelen: [judgment],
+		mapConclusions: [{}], conclusions: [{}], calculatedAnalyses: [], toetsmeldingen: [],
+		toetsingen: ["T12"], paramGroups: []
+	};
+	const matched = testing.matchTestingEntries([resultEntry], [unrelatedEntry, sourceEntry]);
+	assert.equal(matched.length, 1);
+	assert.strictEqual(matched[0].sourceEntry, sourceEntry,
+		"a T12 judgment joins its original sample by ID");
+	assert.strictEqual(matched[0].sourceEntry.features[0].getGeometry(), sourceGeometry,
+		"the joined judgment retains the original map geometry");
+	assert.equal(testing.matchTestingEntries([resultEntry], [unrelatedEntry]).length, 0,
+		"an unrelated sample cannot be used as a fallback location");
+}
+
+// Fixed identifier fields should not repeatedly parse generic property paths.
+for(const moduleName of ["DocumentModel.js", "ol/layers/common.js"]) {
+	const dependencies = moduleName === "DocumentModel.js" ?
+		{ "./ol/geometry": geometry } :
+		{ ol: {}, "../../DocumentModel": model, "../geometry": geometry };
+	const api = loadAmd(src(moduleName), dependencies, { js: {
+		get() { throw new Error("Identifier lookup must use fixed XML fields directly"); }
+	} });
+	const object = {
+		"@_gml:id": "gml", "@gml:id": "gml-alt", "gml:id": "gml-node", gml_id: "gml-flat",
+		"immetingen:identification": { "#text": "measurement-id", "immetingen:NEN3610ID": {
+			"immetingen:lokaalID": { "#text": "measurement-local" }
+		} },
+		"imsikb0101:identification": { "#text": "sikb-id", "immetingen:NEN3610ID": {
+			"immetingen:lokaalID": "sikb-local"
+		} },
+		"immetingen:NEN3610ID": { "immetingen:lokaalID": "direct-local" },
+		"immetingen:lokaalID": "local-measurement", lokaalID: "local",
+		"immetingen:name": "measurement-name", "imsikb0101:name": "sikb-name", name: "name",
+		"@_id": "attribute", "@id": "attribute-alt", id: "plain"
+	};
+	const expected = ["gml", "gml-alt", "gml-node", "gml-flat", "measurement-id", "sikb-id",
+		"measurement-local", "sikb-local", "direct-local", "local-measurement", "local",
+		"measurement-name", "sikb-name", "name", "attribute", "attribute-alt", "plain"];
+	assert.deepStrictEqual(Array.from(api.idKeysOf(object)), expected.concat(expected.map(key => "#" + key)));
+	assert.deepStrictEqual(Array.from(api.idKeysOf({ "immetingen:identification": null,
+		"imsikb0101:identification": "plain-text", "immetingen:NEN3610ID": 1 })),
+		["plain-text", "#plain-text"]);
+	assert.deepStrictEqual(Array.from(api.idKeysOf({})), []);
+}
+
+{
+	const named = { "immetingen:name": "Boring 1" };
+	Object.defineProperty(named, "unusedLargeBranch", { enumerable: true,
+		get() { throw new Error("A known first name must not scan later descendants"); }
+	});
+	assert.equal(common.featureNameOf(named), "Boring 1");
+	const nestedName = { group: { "immetingen:name": "Nested" }, "immetingen:name": "Later" };
+	assert.equal(common.featureNameOf(nestedName), "Nested",
+		"early exit retains the existing depth-first source order");
+	assert.equal(common.firstValueForKeys({ name: "", child: { name: "Later" } }, ["name"]), "",
+		"an empty first value retains the original lookup contract");
+	assert.equal(common.firstValueForKeys({ name: null, child: { name: "Usable" } }, ["name"]), "Usable");
+	const depth = { "immetingen:Depth": { "immetingen:value": { "#text": 0 } } };
+	assert.equal(common.firstValueForKeys({ depth: [depth] }, ["depth"]), depth,
+		"nested XML values retain their original object identity");
+	assert.equal(common.firstValueForKeys({ value: 0 }, ["value"]), 0);
+	assert.equal(common.firstValueForKeys({}, ["value"]), undefined);
+	assert.equal(common.featureNameOf({ name: 0 }), "0");
+	const cycle = []; cycle.push(cycle, { name: "After cycle" });
+	assert.equal(common.featureNameOf({ child: cycle }), "After cycle");
+	const sharedValue = { name: "Shared" };
+	const values = { children: [sharedValue, sharedValue] }; values.children.push(values.children);
+	assert.deepStrictEqual(Array.from(common.collectValuesForKeys(values, ["name"])), ["Shared"]);
+	assert.deepStrictEqual(Array.from(common.collectValuesForKeys(values, ["name"], [], [])), ["Shared"]);
+}
+
 const first = { "@_gml:id": "first" };
 const second = { "@_gml:id": "second" };
 const shared = { "imsikb0101:TestingConclusion": [first, second] };

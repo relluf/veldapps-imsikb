@@ -54,6 +54,21 @@ const list = {
 	render_() { this.refreshed = true; },
 	inherited() { return "ordinary cell"; }
 };
+const containerState = {};
+let inserted;
+const container = {
+	vars(name, value) {
+		if(Array.isArray(name)) return containerState[name[0]];
+		containerState[name] = value;
+	},
+	qsa() { return [list]; },
+	override(name, implementation) {
+		assert.strictEqual(name, "insertComponent");
+		inserted = implementation;
+	},
+	inherited(args) { args[0]._owner = this; return "inserted"; }
+};
+list.getOwner = () => container;
 const alphaview = { qs() { return list; } };
 facet[1].vars.document.activateParsed({ qs() { return alphaview; } });
 assert.strictEqual(typeof list.render, "function");
@@ -93,4 +108,21 @@ assert.strictEqual(render("ERROR", "Title").result, "ordinary cell");
 facet[1].vars.document.activateParsed({ qs() { return alphaview; } });
 assert.strictEqual(state["sikb.log.enhanced"], true);
 
-console.log("SIKB log status pill tests passed");
+// A drilled-down List does not inherit the first List's vars or render handler.
+const freshState = {};
+const fresh = Object.assign({}, list, {
+	vars(name, value) {
+		if(Array.isArray(name)) return freshState[name[0]];
+		freshState[name] = value;
+	}
+});
+delete fresh.render;
+assert.strictEqual(inserted.call(container, fresh), "inserted");
+Promise.resolve().then(() => {
+	assert.strictEqual(typeof fresh.render, "function", "navigation Lists receive the same renderer");
+	assert.strictEqual(freshState["sikb.log.enhanced"], true);
+	const cell = { appendChild(child) { this.child = child; } };
+	fresh.render.call(fresh, cell, "SUCCESS", { getAttribute: () => "LogType", autoWidth() {} });
+	assert.strictEqual(cell.child.className, "sikb-log-type-pill success");
+	console.log("SIKB log status pill and navigation tests passed");
+}).catch(error => { console.error(error); process.exitCode = 1; });

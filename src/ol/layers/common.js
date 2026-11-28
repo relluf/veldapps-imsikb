@@ -33,18 +33,21 @@ define(function(require) {
 
 	const collectValuesForKeys = (obj, keys, values, seen) => {
 		values = values || [];
-		seen = seen || createSeenObjects();
+		seen = seen || new WeakSet();
 
-		if(obj instanceof Array) {
-			obj.forEach(value => collectValuesForKeys(value, keys, values, seen));
-		} else if(obj && typeof obj === "object") {
-			if(hasSeenObject(seen, obj)) return values;
-			addSeenObject(seen, obj);
-
-			Object.keys(obj).forEach(key => {
-				if(keys.indexOf(key) !== -1) values.push(obj[key]);
-				collectValuesForKeys(obj[key], keys, values, seen);
-			});
+		if(obj && typeof obj === "object") {
+			const weakSeen = seen instanceof WeakSet;
+			if(weakSeen ? seen.has(obj) : hasSeenObject(seen, obj)) return values;
+			if(weakSeen) seen.add(obj);
+			else addSeenObject(seen, obj);
+			if(obj instanceof Array) {
+				obj.forEach(value => collectValuesForKeys(value, keys, values, seen));
+			} else {
+				Object.keys(obj).forEach(key => {
+					if(keys.indexOf(key) !== -1) values.push(obj[key]);
+					collectValuesForKeys(obj[key], keys, values, seen);
+				});
+			}
 		}
 
 		return values;
@@ -82,21 +85,28 @@ define(function(require) {
 	const idKeysOf = obj => {
 		if(!obj || typeof obj !== "object") return [];
 
+		const measurementIdentification = obj["immetingen:identification"];
+		const sikbIdentification = obj["imsikb0101:identification"];
+		const measurementId = measurementIdentification == null ? undefined :
+			measurementIdentification["immetingen:NEN3610ID"];
+		const sikbId = sikbIdentification == null ? undefined : sikbIdentification["immetingen:NEN3610ID"];
+		const directId = obj["immetingen:NEN3610ID"];
+
 		const keys = [
 			obj["@_gml:id"],
 			obj["@gml:id"],
 			obj["gml:id"],
 			obj.gml_id,
-			textOf(get("immetingen:identification", obj)),
-			textOf(get("imsikb0101:identification", obj)),
-			textOf(get("immetingen:identification.immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("imsikb0101:identification.immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("immetingen:NEN3610ID.immetingen:lokaalID", obj)),
-			textOf(get("immetingen:lokaalID", obj)),
-			textOf(get("lokaalID", obj)),
-			textOf(get("immetingen:name", obj)),
-			textOf(get("imsikb0101:name", obj)),
-			textOf(get("name", obj)),
+			textOf(measurementIdentification),
+			textOf(sikbIdentification),
+			textOf(measurementId == null ? undefined : measurementId["immetingen:lokaalID"]),
+			textOf(sikbId == null ? undefined : sikbId["immetingen:lokaalID"]),
+			textOf(directId == null ? undefined : directId["immetingen:lokaalID"]),
+			textOf(obj["immetingen:lokaalID"]),
+			textOf(obj["lokaalID"]),
+			textOf(obj["immetingen:name"]),
+			textOf(obj["imsikb0101:name"]),
+			textOf(obj["name"]),
 			obj["@_id"],
 			obj["@id"],
 			obj.id
@@ -119,9 +129,28 @@ define(function(require) {
 		return index;
 	};
 
-	const firstValueForKeys = (obj, keys) => collectValuesForKeys(obj, keys)
-		.map(value => arrX(value)[0])
-		.filter(value => value !== undefined && value !== null)[0];
+	const firstValueForKeys = (obj, keys) => {
+		const seen = new WeakSet();
+		let found;
+		const visit = value => {
+			if(!value || typeof value !== "object" || seen.has(value)) return false;
+			seen.add(value);
+			if(value instanceof Array) return value.some(visit);
+			return Object.keys(value).some(key => {
+				const child = value[key];
+				if(keys.indexOf(key) !== -1) {
+					const candidate = arrX(child)[0];
+					if(candidate !== undefined && candidate !== null) {
+						found = candidate;
+						return true;
+					}
+				}
+				return visit(child);
+			});
+		};
+		visit(obj);
+		return found;
+	};
 
 	const relationEntriesOf = obj => collectObjectsForKeys(obj, [
 		"immetingen:relatedObservation",

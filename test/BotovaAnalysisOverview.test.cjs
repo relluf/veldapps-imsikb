@@ -80,6 +80,7 @@ async function run() {
 		"js", "sikbLocale", "escapeBotovaToastText", "O",
 		"const botovaTestingRuns = new WeakMap();" +
 		"const botovaOverviewLinks = new WeakMap();" +
+		"const botovaOverviewExpanded = new WeakMap();" +
 		"const botovaRetrying = new WeakMap();" +
 		"const botovaAnalysisStates = new WeakMap();" +
 		source.slice(start, end) +

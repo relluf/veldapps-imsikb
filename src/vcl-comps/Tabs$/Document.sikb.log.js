@@ -18,8 +18,7 @@ function renderLogType(cell, value, column) {
 function enhanceLogData(root) {
 	const alphaview = root.qs("#alphaview");
 	if(!alphaview) return;
-	const attach = container => {
-		const list = container.qs("#list");
+	const enhanceList = list => {
 		if(!list || list.vars(["sikb.log.enhanced"])) return;
 		list.vars("sikb.log.enhanced", true);
 		list.override("getFrozenColumnWidth", function(column) {
@@ -33,18 +32,39 @@ function enhanceLogData(root) {
 		const onColumnInit = list.vars(["autoColumns.onColumnInit"]);
 		list.vars("autoColumns.onColumnInit", function(column) {
 			if(typeof onColumnInit === "function") onColumnInit.call(this, column);
-			if(column.getAttribute() === "LogType") column.setIndex(0);
+			if(column.getAttribute() === "LogType") {
+				column.setIndex(0);
+				this.setFrozenColumns(1);
+			}
 		});
 		const logTypeColumn = list.getColumns().find(column => column.getAttribute() === "LogType");
-		if(logTypeColumn && logTypeColumn.getIndex() !== 0) logTypeColumn.setIndex(0);
-		list.setFrozenColumns(1);
+		if(logTypeColumn) {
+			if(logTypeColumn.getIndex() !== 0) logTypeColumn.setIndex(0);
+			list.setFrozenColumns(1);
+		}
 		list.chain("onColumnRenderCell", function(cell, value, column) {
 			if(column.getAttribute() !== "LogType") return this.inherited(arguments);
 			return renderLogType(cell, value, column) === false ? false : this.inherited(arguments);
 		});
 		if(list.render_ instanceof Function) list.render_(true);
 	};
-	if(alphaview.qs("#list")) attach(alphaview);
+	const attach = container => {
+		if(container.vars(["sikb.log.containerEnhanced"])) return;
+		container.vars("sikb.log.containerEnhanced", true);
+		// Drill-down creates fresh Lists owned by the same Alphaview container.
+		container.override("insertComponent", function(component) {
+			const result = this.inherited(arguments);
+			if(typeof component.getColumns === "function") {
+				Promise.resolve().then(() => {
+					if(component._owner === container) enhanceList(component);
+				});
+			}
+			return result;
+		});
+		container.qsa("vcl/ui/List").forEach(enhanceList);
+	};
+	const list = alphaview.qs("#list");
+	if(list) attach(list.getOwner());
 	else alphaview.once("container-ready", attach);
 }
 

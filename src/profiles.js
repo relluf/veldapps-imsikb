@@ -329,8 +329,14 @@ define(function(require) {
 	}
 	function collectByReferenceKeys(context, map, values) {
 		const targets = [];
+		const seen = new Set();
 		values.forEach(value => referenceKeysForValue(context, value).forEach(key => {
-			(map[key] || []).forEach(target => targets.indexOf(target) === -1 && targets.push(target));
+			(map[key] || []).forEach(target => {
+				if(!seen.has(target)) {
+					seen.add(target);
+					targets.push(target);
+				}
+			});
 		}));
 		return targets;
 	}
@@ -862,11 +868,18 @@ define(function(require) {
 		});
 	}
 	function indexAnalysesByTarget(context) {
+		const pairsCache = context.sampleBoreholePairsCache ||
+			(context.sampleBoreholePairsCache = new WeakMap());
 		context.objects.analyses.forEach(analysis => {
 			featureOfInterestTargetsOf(analysis, context.objectIndex).forEach(value => {
 				const targets = [value];
-				resolveSampleBoreholes(value, context.sampleIndex || context.objectIndex,
-					context.boreholeIndex || context.objectIndex).forEach(pair => {
+				let pairs = pairsCache.get(value);
+				if(pairs === undefined) {
+					pairs = resolveSampleBoreholes(value, context.sampleIndex || context.objectIndex,
+						context.boreholeIndex || context.objectIndex);
+					pairsCache.set(value, pairs);
+				}
+				pairs.forEach(pair => {
 					if(targets.indexOf(pair.sample) === -1) targets.push(pair.sample);
 					if(targets.indexOf(pair.borehole) === -1) targets.push(pair.borehole);
 				});

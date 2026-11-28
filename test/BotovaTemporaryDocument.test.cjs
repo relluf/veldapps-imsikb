@@ -50,6 +50,8 @@ async function run() {
     const simultaneous = api.ensure({ id: 42 }, xml, contentHash, upload);
     assert.strictEqual(first, simultaneous, "parallel actions share the lookup and upload");
     assert.equal(await first, 701);
+    assert.equal(api.resourceUri(701, contentHash),
+        "veldoffice://onderzoek/document/701/" + api.nameForHash(contentHash) + "/BoToVa-heen.xml");
     assert.equal(uploaded, 1);
     assert.equal(uploadedXml[0], xml, "the ZIP contains exactly the original UTF-8 XML");
     assert.equal(queries.length, 2, "lookup is repeated after the empty upload response");

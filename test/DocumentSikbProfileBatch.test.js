@@ -11,6 +11,29 @@ const start = source.indexOf("function sikbProfileNearViewport(");
 const end = source.indexOf("function noteSikbProfileInteraction(", start);
 assert.ok(start >= 0 && end > start);
 
+const largePreviewStart = source.indexOf("function largeSikbProfilePreview(");
+const largePreviewEnd = source.indexOf("function collectSikbPreviewStats(", largePreviewStart);
+const largePreview = new Function(source.slice(largePreviewStart, largePreviewEnd) +
+    "; return largeSikbProfilePreview;")();
+assert.strictEqual(largePreview({ view: {
+    "imsikb0101:Borehole": new Array(87),
+    "immetingen:Analysis": new Array(17243)
+} }), true, "an analysis-heavy file must defer GUIDs and suggestions even below 100 boreholes");
+assert.strictEqual(largePreview({ view: { Borehole: new Array(101) } }), true);
+assert.strictEqual(largePreview({ view: {
+    Borehole: new Array(87), Analysis: new Array(20)
+} }), false, "small documents retain immediate preparation");
+assert.strictEqual(largePreview({ view: { Analysis: new Array(5000) } }), false);
+assert.strictEqual(largePreview({ view: {
+    Analysis: new Array(3000), Characteristic: new Array(2001)
+} }), true, "work is counted across collections without scanning their contents");
+assert.strictEqual(largePreview({}, { objects: {
+    boreholes: new Array(87), analyses: new Array(17243), identified: new Array(20000)
+} }), true, "raw XML documents use the already collected shared context");
+assert.strictEqual(largePreview({}, { objects: {
+    boreholes: new Array(87), identified: new Array(20000)
+} }), false, "the aggregate identified list is not counted a second time");
+
 function createBatch(now, near) {
     const operations = [];
     const placeholders = new Map();
@@ -79,6 +102,51 @@ assert.strictEqual(stale.batch(stale.preview, 1), 1,
 assert.ok(stale.operations.includes("insert 2"));
 assert.strictEqual(stale.state.pendingVisible.size, 2,
     "tijdelijk buiten beeld gemeten posities blijven beschikbaar voor een latere viewportbeweging");
+
+{
+    const from = source.indexOf("function scheduleSikbProfilePreparation(");
+    const to = source.indexOf("function scheduleSikbPreviewApplyFilters(", from);
+    const idle = [], timers = [], hydrated = [];
+    let now = 1000, showing = false;
+    const state = { progressive: true, profiles: [{ name: "A" }, { name: "B" }],
+        context: {}, preparation: { phase: "intervals", index: 0, claims: {} } };
+    let current = state;
+    const preview = {
+        vars() { return current; },
+        isShowing() { return showing; }
+    };
+    const doc = { hidden: false };
+    const schedule = new Function("sikbProfileNow", "SikbProfiles", "ensureSikbProfileGuids",
+        "sikbPreviewGridOf", "logSikbProfileTiming", "sikbPreviewUseVclFilters",
+        "sikbPreviewContentNodeOf", "sikbFilterStateValue", "sikbSelectedDiagnostics",
+        "applySikbPreviewFilters", "window", "setTimeout", "document",
+        source.slice(from, to) + "return scheduleSikbProfilePreparation;")(
+        () => now += 5, { hydrateBoreholeProfile(profile) { hydrated.push(profile.name); } },
+        () => [], () => null, () => {}, () => true, () => null, () => "", () => [], () => {},
+        { requestIdleCallback(callback) { idle.push(callback); } },
+        (callback, delay) => timers.push({ callback, delay }), doc);
+    schedule(preview);
+    schedule(preview);
+    assert.equal(idle.length, 1, "preparation is scheduled only once");
+    idle.shift()({ timeRemaining: () => 8 });
+    assert.deepStrictEqual(hydrated, [], "hidden document preparation does no profile work");
+    assert.equal(state.preparation.index, 0);
+    assert.equal(timers[0].delay, 250);
+    showing = true;
+    timers.shift().callback();
+    assert.deepStrictEqual(hydrated, ["A"], "visible documents resume from their saved position");
+    assert.equal(state.preparation.index, 1);
+    idle.shift()({ timeRemaining: () => 0 });
+    assert.equal(state.preparation.index, 1, "a busy frame must not start another profile");
+    assert.equal(idle.length, 1);
+    doc.hidden = true;
+    idle.shift()({ timeRemaining: () => 8 });
+    assert.deepStrictEqual(hydrated, ["A"], "background browser tabs also pause");
+    current = null;
+    timers.shift().callback();
+    assert.equal(idle.length, 0, "an abandoned document does not restart its background work");
+    assert.deepStrictEqual(hydrated, ["A"]);
+}
 
 const layoutStart = source.indexOf("function sikbProfileLayoutOf(");
 const layoutEnd = source.indexOf("function watchSikbProfileGridColumns(", layoutStart);
@@ -232,15 +300,48 @@ assert.deepStrictEqual(focusCalls, [
     ["layout", rootLayout, "horizontal", 1], ["prevent"], ["stop"], ["focus", card]
 ], "de meetpuntcode kiest eerst Horizontaal 1 en centreert daarna precies zijn profiel");
 
-const countStart = source.indexOf("function sikbPreviewCountText(");
+const inspection = { beginDepth: 0, endDepth: 1 };
+const inspectionCalls = [];
+const inspectPreview = {
+    vars(name) {
+        return name === "sikb.preview.instances" ? { "sikb-1": { instance: inspection } } : null;
+    }
+};
+const inspectInstance = new Function("sikbPreviewContentNodeOf", "setSikbProfileLayout",
+    "sikbPreviewRefNode", "H", "sikbPreviewInspectObjectFor",
+    source.slice(focusStart, focusEnd) + "\nreturn openSikbPreviewInstance;")(
+    () => null, () => {}, target => target,
+    (uri, vars) => {
+        inspectionCalls.push([uri, vars]);
+        return { then(callback) { callback({ addClass(name) { inspectionCalls.push(["class", name]); } }); } };
+    }, value => ({ "Geboord interval": [value] }));
+inspectInstance(inspectPreview, {
+    target: { getAttribute(name) { return name === "data-sikb-ref" ? "sikb-1" : null; } },
+    preventDefault() { inspectionCalls.push(["prevent"]); },
+    stopPropagation() { inspectionCalls.push(["stop"]); }
+});
+assert.deepStrictEqual(inspectionCalls, [
+    ["prevent"], ["stop"],
+    ["Alphaview.csv", {
+        sel: [{ "Geboord interval": [inspection] }],
+        presentation: { compact: true }
+    }],
+    ["class", "no-shrinking"]
+], "een SVG-object opent zijn Alphaview met compacte presentatie");
+
+const countStart = source.indexOf("function sikbProfileCountLabel(");
 const countEnd = source.indexOf("function updateSikbPreviewSentinel(", countStart);
 assert.ok(countStart >= 0 && countEnd > countStart);
-const updateCount = new Function("js", "sikbPreviewContentNodeOf",
+const updateCount = new Function("js", "sikbPreviewContentNodeOf", "sikbLocale",
     source.slice(countStart, countEnd) + "\nreturn updateSikbPreviewCount;")(
     { sf(format, ...values) {
         let index = 0;
         return format.replace(/%d/g, () => String(values[index++]));
-    } }, () => null);
+    } }, () => ({ querySelector(selector) {
+        return selector === "[data-sikb-profile-count]" ? titleCount : null;
+    } }), key => ({ "-profile-count.one": "1 profiel", "-profile-count.many": "%d profielen",
+        "-profile-count.filtered": "%d/%d profielen" })[key]);
+const titleCount = { textContent: "" };
 let headerContent;
 const countState = {
     profiles: new Array(14),
@@ -256,10 +357,19 @@ const countPreview = {
 updateCount(countPreview);
 assert.strictEqual(headerContent, "14 profielen <span class='sikb-filter-loaded'>(6)</span>",
     "zonder filter staat het totaal voorop en het geladen aantal tussen haakjes");
+assert.strictEqual(titleCount.textContent, "14 profielen");
 countState.matches = new Array(8);
 countState.rendered = 3;
 updateCount(countPreview);
 assert.strictEqual(headerContent, "8/14 profielen <span class='sikb-filter-loaded'>(3)</span>",
     "bij filtering blijven treffers, totaal en geladen kaarten afzonderlijk zichtbaar");
+
+assert.strictEqual(titleCount.textContent, "8/14 profielen");
+countState.matches = [];
+updateCount(countPreview);
+assert.strictEqual(titleCount.textContent, "0/14 profielen");
+countState.matches = countState.profiles;
+updateCount(countPreview);
+assert.strictEqual(titleCount.textContent, "14 profielen", "clearing filters restores the total");
 
 console.log("SIKB profile batch timing and layout tests passed");

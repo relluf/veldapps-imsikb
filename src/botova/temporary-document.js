@@ -29,6 +29,15 @@ define(function(require) {
         return "BoToVa-heen-" + hash.slice(7) + ".zip";
     }
 
+    function resourceUri(documentId, hash) {
+        const id = Number(documentId);
+        if(!Number.isSafeInteger(id) || id <= 0) {
+            throw new TypeError("Een tijdelijk Veldoffice-document-ID is vereist.");
+        }
+        return "veldoffice://onderzoek/document/" + id + "/" +
+            nameForHash(hash) + "/BoToVa-heen.xml";
+    }
+
     function find(onderzoekId, name) {
         return VO.em.query("Document:onderzoek/" + onderzoekId + "/document", {
             where: ["equals", "naam", name]
@@ -68,6 +77,6 @@ define(function(require) {
         return request;
     }
 
-    return { nameForHash: nameForHash, ensure: ensure,
+    return { nameForHash: nameForHash, resourceUri: resourceUri, ensure: ensure,
         zipXml: zipXml, checkZipSize: checkZipSize };
 });

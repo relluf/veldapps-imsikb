@@ -22,6 +22,7 @@ async function run() {
     const ensures = [];
     const opened = [];
     const resultNodes = [];
+    const workspaceCaptures = [];
     const alerts = [];
     const toasts = [];
     const prints = [];
@@ -35,6 +36,16 @@ async function run() {
     };
     const node = (number, parent = null, resource = null) => ({
         number, parent, resource, classes: new Set(), dirty: false,
+        workspaceToetsingen: [],
+        vars(name, value) {
+            const key = Array.isArray(name) ? name[0] : name;
+            if(key === "resource") return this.resource;
+            if(key === "botova.workspace.toetsingen") {
+                if(arguments.length > 1) this.workspaceToetsingen = value;
+                return this.workspaceToetsingen;
+            }
+            return undefined;
+        },
         previewTab: { selected: false, setSelected(value) { this.selected = value; } },
         detailLoading: { shown: 0, hidden: 0,
             show() { this.shown++; }, setTimeout() { this.hidden++; } },
@@ -56,7 +67,7 @@ async function run() {
         const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
         return { promise, resolve, reject };
     };
-    const flush = () => new Promise(resolve => setTimeout(resolve, 2));
+    const flush = () => new Promise(resolve => setTimeout(resolve, 10));
     let hashCalls = 0;
     const hashText = text => {
         hashCalls++;
@@ -95,7 +106,10 @@ async function run() {
                 "<classifiedResult>urn:imsikb0101:toetsoordelen:id:57</classifiedResult>" +
                 "</result></TestingConclusion>");
     } };
-    const temporary = { ensure(onderzoek, xml, hash, upload) {
+    const temporary = { resourceUri(id, hash) {
+        return "veldoffice://onderzoek/document/" + id + "/BoToVa-heen-" +
+            hash.slice(7) + ".zip/BoToVa-heen.xml";
+    }, ensure(onderzoek, xml, hash, upload) {
         ensures.push({ onderzoek, xml, hash, upload });
         return ensureFailure ? Promise.reject(ensureFailure) : Promise.resolve(731);
     } };
@@ -103,8 +117,9 @@ async function run() {
     const helpers = new Function("BotovaRequestXml", "BotovaTemporaryDocument",
         "DocumentContentReuse", "Session", "js", "req", "O", "documentNameFor",
         "uploadOnderzoekDocument", "sikbLocale", "isSikbTestingResult",
-        "BotovaTesting", "BotovaStreamResult",
-        source.slice(start, end) + "; return { toetsBotovaSikb, openPreparedBotovaSikb, escapeBotovaToastText, botovaTestingProgressToast, reorderBotovaRoundNodes, renderBotovaTestingOverview, openBotovaOverviewFile, botovaRun, botovaRunFinished };")(
+        "BotovaTesting", "BotovaStreamResult", "SikbSampleTestingRendering", "MapState",
+        "setTimeout", "clearTimeout",
+        source.slice(start, end) + "; return { toetsBotovaSikb, openPreparedBotovaSikb, activateBotovaTestingPreview, escapeBotovaToastText, botovaTestingProgressToast, reorderBotovaRoundNodes, renderBotovaTestingOverview, openBotovaOverviewFile, botovaOverviewLinks, botovaRun, botovaRunFinished, botovaTestingRuns, updateBotovaOverviewElapsed };")(
         normalizer, temporary, { hashText }, session, { sf: format },
         name => name, value => {
             value.getTree = () => tree;
@@ -121,14 +136,31 @@ async function run() {
             return Promise.resolve(value);
         },
         () => activeName, () => { throw new Error("Upload is mocked by ensure"); },
-        key => key, value => value && value.isTestingResult === true,
-        { nulToetsoordeelIdsOfToetsing: () => ["1", "2"] }, resultScanner);
+        key => ({ "-botova-duration.less-than-second": "<1 s", "-botova-duration.second": "s",
+            "-botova-duration.minute": "min", "-botova-duration.hour": "u",
+            "-botova-duration.day": "d" })[key] || key,
+        value => value && value.isTestingResult === true,
+        { nulToetsoordeelIdsOfToetsing: () => ["1", "2"] }, resultScanner,
+        { renderBadgeItems: items => items.map(item => item.label).join(""),
+            renderReportSvg: () => "<svg></svg>" },
+        { scheduleCapture(value) { workspaceCaptures.push(value); } },
+        (callback, delay) => {
+            const timer = setTimeout(callback, delay);
+            if(delay === 120000) timer.unref();
+            return timer;
+        }, clearTimeout);
     const loading = { shown: 0, show() { this.shown++; }, setTimeout() {} };
     const app = {
         alert(message) { alerts.push(message); },
         toast(options) {
+            const events = {};
+            const elementNode = {};
             const toast = {
-                options, contents: [options.content], removedAfter: null,
+                options, contents: [options.content], removedAfter: null, events, elementNode,
+                element: {
+                    getNode() { return elementNode; },
+                    on(name, handler) { events[name] = handler; }
+                },
                 update(content) { this.contents.push(content); },
                 remove(delay) { this.removedAfter = delay; }
             };
@@ -173,12 +205,52 @@ async function run() {
     assert.equal(posts.length, 0, "document lookup precedes testing");
     await firstRound;
     assert.equal(opened.length, 1);
+    const completedRuns = helpers.botovaTestingRuns.get(opened[0].node);
+    assert.equal(completedRuns.length, 2);
+    assert(completedRuns.every(run => Number.isFinite(run.startedAt) &&
+        Number.isFinite(run.finishedAt) && run.finishedAt >= run.startedAt),
+        "each request stores its actual start and completion for the expanded detail");
+
     assert.deepEqual(tree.selected, [opened[0].node],
         "starting from a source document selects the BoToVa input");
     assert.equal(opened[0].node.previewTab.selected, true,
         "starting from a source document opens the BoToVa preview");
     assert.equal(opened[0].args.params.tabToken, "tab-preview",
         "a new input requests its preview during form creation");
+    assert.equal(opened[0].args.activate, false,
+        "testing suppresses openform's unconditional tree centering");
+    const body = {};
+    const viewport = {
+        parentElement: body, scrollHeight: 600, clientHeight: 200, clientTop: 0,
+        getBoundingClientRect() { return { top: 100, bottom: 300 }; }
+    };
+    let rowBounds = { top: 150, bottom: 170 };
+    const scrollCalls = [];
+    const row = {
+        parentElement: viewport, isConnected: true,
+        getBoundingClientRect() { return rowBounds; },
+        scrollIntoView(options) { scrollCalls.push(options); }
+    };
+    const previousWindow = global.window;
+    const previousDocument = global.document;
+    global.window = { getComputedStyle() { return { overflowY: "auto" }; } };
+    global.document = { body };
+    opened[0].node.getNode = name => name === "text" ? row : null;
+    opened[0].node.update = callback => callback();
+    try {
+        helpers.activateBotovaTestingPreview(opened[0].node);
+        assert.equal(scrollCalls.length, 0, "a visible input stays at its current tree position");
+        rowBounds = { top: 350, bottom: 370 };
+        helpers.activateBotovaTestingPreview(opened[0].node);
+        assert.deepEqual(scrollCalls, [{
+            behavior: "auto", block: "nearest", inline: "nearest", container: "nearest"
+        }], "an offscreen input is revealed in the nearest tree scroller");
+    } finally {
+        delete opened[0].node.getNode;
+        delete opened[0].node.update;
+        global.window = previousWindow;
+        global.document = previousDocument;
+    }
     assert.equal(opened[0].node.detailLoading.shown, 0,
         "testing never opens the form-wide loading overlay");
     assert(!opened[0].node.classes.has("loading"),
@@ -193,15 +265,56 @@ async function run() {
     assert.equal(ensures[0].xml, preparedXml);
     assert.equal(ensures[0].onderzoek.id, 42);
     assert.equal(ensures[0].hash, await hashText(preparedXml));
+    assert.match(opened[0].args.params.resource.uri,
+        /^veldoffice:\/\/onderzoek\/document\/731\/BoToVa-heen-[0-9a-f]{64}\.zip\/BoToVa-heen\.xml$/);
+    assert.deepEqual(opened[0].node.workspaceToetsingen, ["12", "13"]);
+    assert.equal(workspaceCaptures.at(-1), opened[0].node);
     assert.equal(resultNodes.length, 2);
     assert.ok(resultNodes.every(result => result.parent === opened[0].node));
     const firstOverview = helpers.renderBotovaTestingOverview(opened[0].node);
-    assert.match(firstOverview, /<h3>T12<\/h3>/);
-    assert.match(firstOverview, /<h3>T13<\/h3>/);
+    const overviewGroup = (html, toets) => html
+        .split(/<section class='botova-overview-group(?: collapsed)?'>/)
+        .find(section => section.includes("data-botova-toggle='" + toets + "'") ||
+            section.includes("class='botova-overview-code'>T" + toets + "</span>"))
+        .split("</section>")[0];
+    assert.match(firstOverview, /data-botova-toggle='12' aria-expanded='false'/);
+    assert.match(firstOverview, /data-botova-toggle='13' aria-expanded='false'/);
+    assert.equal((firstOverview.match(/botova-overview-compact botova-overview-run/g) || []).length, 2,
+        "all results are initially collapsed");
     assert.match(firstOverview, /data-botova-file='0'/);
     assert.equal((firstOverview.match(/data-botova-map=/g) || []).length, 2,
         "only results with an informative judgment offer a map action");
     assert.match(firstOverview, /data-botova-refresh/);
+    assert.match(firstOverview, /data-botova-expand-all/);
+    assert.match(firstOverview, /data-botova-collapse-all/);
+    const overviewAction = { up() { return opened[0].node; } };
+    const overviewClick = (selector, attribute) => helpers.openBotovaOverviewFile(
+        overviewAction, {
+            target: { closest(candidate) {
+                return candidate === selector ? { getAttribute() { return attribute; } } : null;
+            } },
+            preventDefault() {}, stopPropagation() {}
+        });
+    helpers.botovaOverviewLinks.get(opened[0].node)[0].summary = {
+        status: "ready", worst: [{ Omschrijving: "Industrie", Afkorting: "I",
+            Kleur: "#ff0000" }], byOordeel: [{ label: "Industrie", count: 1 }],
+        testedSamples: 1, totalSamples: 1, analyses: 1
+    };
+    assert.equal(overviewClick("[data-botova-collapse-all]"), true);
+    const compactOverview = helpers.renderBotovaTestingOverview(opened[0].node);
+    assert.equal((compactOverview.match(/botova-overview-compact botova-overview-run/g) || []).length, 2);
+    assert.match(compactOverview, /data-botova-toggle='12' aria-expanded='false'/);
+    assert.match(compactOverview, /data-botova-map='0'[\s\S]*?botova-overview-worst[^>]*>Industrie/,
+        "the worst judgment closes the single compact row after its actions");
+    assert.equal(overviewClick("[data-botova-toggle]", "12"), true);
+    assert.match(helpers.renderBotovaTestingOverview(opened[0].node),
+        /data-botova-toggle='12' aria-expanded='true'/);
+    assert.match(helpers.renderBotovaTestingOverview(opened[0].node),
+        /data-botova-toggle='13' aria-expanded='false'/,
+        "background rerenders preserve each T-code's collapsed state");
+    assert.equal(overviewClick("[data-botova-expand-all]"), true);
+    assert.doesNotMatch(helpers.renderBotovaTestingOverview(opened[0].node),
+        /aria-expanded='false'/);
     assert.doesNotMatch(firstOverview, /-botova-overview.empty/);
     assert.doesNotMatch(firstOverview, /-botova-overview.round/,
         "a single round does not need a round label");
@@ -247,8 +360,10 @@ async function run() {
         { vars() { return { uri: "/BoToVa-fout-T103-round.txt" }; }, getTree: () => tree }
     ];
     const restoredOverview = helpers.renderBotovaTestingOverview(restoredParent);
-    assert.match(restoredOverview, /<h3>T12<\/h3>/);
-    assert.match(restoredOverview, /<h3>T103<\/h3>/);
+    assert.match(restoredOverview, /data-botova-toggle='12' aria-expanded='false'/);
+    assert.match(restoredOverview, /botova-overview-code'>T103<\/span>/);
+    assert.doesNotMatch(overviewGroup(restoredOverview, "103"), /data-botova-toggle/,
+        "failed tests have no empty disclosure control");
     assert.match(restoredOverview, /botova-overview-run unchecked/);
     assert.match(restoredOverview, /botova-overview-run error/);
     assert.equal((restoredOverview.match(/botova-overview-run/g) || []).length, 2,
@@ -275,14 +390,19 @@ async function run() {
         { uri: "/BoToVa-fout-T103-answer-3.txt", text: "fout" }
     ].map(child => ({ ...child, vars() { return { uri: child.uri, text: child.text }; } }));
     const outcomeOverview = helpers.renderBotovaTestingOverview(outcomeParent);
-    assert.match(outcomeOverview, /<h3>T101<\/h3><div class='botova-overview-run result'>/,
+    assert.match(overviewGroup(outcomeOverview, "101"), /botova-overview-run result/,
         "an informative T101 judgment is ready");
-    assert.match(outcomeOverview, /<h3>T116<\/h3><div class='botova-overview-run no-results'>/,
+    assert.match(overviewGroup(outcomeOverview, "116"), /botova-overview-run no-results/,
         "Gtm alone does not count as a result");
-    assert.match(outcomeOverview, /<h3>T117<\/h3><div class='botova-overview-run no-results'>/,
+    assert.match(overviewGroup(outcomeOverview, "117"), /botova-overview-run no-results/,
         "a result file without judgments has no results");
-    assert.match(outcomeOverview, /<h3>T103<\/h3><div class='botova-overview-run error'>/,
+    assert.match(overviewGroup(outcomeOverview, "103"), /botova-overview-run error/,
         "a failed test remains a failure");
+    ["116", "117", "103"].forEach(toets => {
+        assert.doesNotMatch(overviewGroup(outcomeOverview, toets), /data-botova-toggle/,
+            "T" + toets + " without expandable details has no chevron");
+        assert.doesNotMatch(overviewGroup(outcomeOverview, toets), /botova-overview-summary/);
+    });
     assert.doesNotMatch(outcomeOverview, /data-botova-retry='103'/,
         "a failure with a concrete explanation does not offer the ambiguous-failure retry");
     assert.match(outcomeOverview, /-botova-overview.no-results/);
@@ -294,8 +414,9 @@ async function run() {
         { uri: "/Toetsingsresultaat-T12-log-empty-0.xml", text: "<log/>" }
     ].map(child => ({ ...child, vars() { return { uri: child.uri, text: child.text }; } }));
     const emptyOverview = helpers.renderBotovaTestingOverview(emptyParent);
-    assert.match(emptyOverview, /<h3>T12<\/h3><div class='botova-overview-run no-results'>/,
+    assert.match(overviewGroup(emptyOverview, "12"), /botova-overview-run no-results/,
         "a literal no response contains no test judgment");
+    assert.doesNotMatch(overviewGroup(emptyOverview, "12"), /data-botova-toggle/);
     assert.doesNotMatch(emptyOverview, /data-botova-map=/,
         "an empty answer with a log cannot be shown on the map");
     assert.equal(helpers.openBotovaOverviewFile({ up() { return emptyParent; } }, {
@@ -351,7 +472,7 @@ async function run() {
     assert.match(liveHtml, /botova-overview-run no-results/);
     assert.equal(sourceXml, "<original/>");
     assert.equal(toasts.length, 2, "preparation message and progress toast are both shown");
-    assert.match(firstProgress.contents.at(-1), /bron\.xml \(2\/2 toetsen afgerond\)/);
+    assert.match(firstProgress.contents.at(-1), /bron\.xml<\/a> \(2\/2 toetsen afgerond\)/);
     assert.match(firstProgress.contents.at(-1), /BoToVa-toetsing afgerond/);
     assert.equal(firstProgress.removedAfter, 1800);
     assert.deepEqual(prints[0][1], [{ id: "_A", reason: "geen numerieke meetwaarde" }]);
@@ -397,8 +518,31 @@ async function run() {
         "testing selects the input before responses arrive");
     activeNode = node(99);
     tree.setSelection([activeNode]);
-    assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml \(0\/2 toetsen afgerond\)/,
+    assert.match(pendingProgress.contents.at(-1),
+        /<a href='#' class='botova-testing-progress-link'[^>]*>BoToVa-heen\.xml<\/a> \(0\/2 toetsen afgerond\)/,
         "toast remains visible after another tree node is selected");
+    const link = {
+        classList: { contains(name) { return name === "botova-testing-progress-link"; } },
+        parentNode: pendingProgress.elementNode,
+        style: {}
+    };
+    pendingProgress.events.mouseover({ target: link });
+    assert.equal(link.style.textDecoration, "underline", "the filename is underlined on hover");
+    pendingProgress.events.mouseout({ target: link });
+    assert.equal(link.style.textDecoration, "none", "the underline clears after hover");
+    let prevented = false;
+    let stopped = false;
+    testingNode.previewTab.selected = false;
+    pendingProgress.events.click({ target: link,
+        preventDefault() { prevented = true; },
+        stopPropagation() { stopped = true; }
+    });
+    assert(prevented && stopped, "the toast link handles its own click");
+    assert.deepEqual(tree.selected, [testingNode],
+        "the filename link returns to the BoToVa input during testing");
+    assert.equal(testingNode.previewTab.selected, true,
+        "the filename link reopens the input's Weergave tab");
+    tree.setSelection([activeNode]);
     assert(testingNode.classes.has("loading"), "input remains loading during requests");
     const waitingOverview = helpers.renderBotovaTestingOverview(testingNode);
     assert.match(waitingOverview, /botova-overview-run pending/);
@@ -413,11 +557,11 @@ async function run() {
     assert.match(partialOverview, /botova-overview-run pending/);
     assert.deepEqual(tree.selected, [activeNode], "a late result preserves the selected node");
     assert.equal(tree.focused, activeNode, "a late result preserves keyboard focus");
-    assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml \(1\/2 toetsen afgerond\)/);
+    assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml<\/a> \(1\/2 toetsen afgerond\)/);
     assert(testingNode.classes.has("loading"));
     first.resolve("<!-> T12.xml\n<12/>");
     await pending;
-    assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml \(2\/2 toetsen afgerond\)/);
+    assert.match(pendingProgress.contents.at(-1), /BoToVa-heen\.xml<\/a> \(2\/2 toetsen afgerond\)/);
     assert.equal(pendingProgress.removedAfter, 1800);
     assert.deepEqual(tree.selected, [activeNode], "all late results preserve the selected node");
     assert.equal(tree.focused, activeNode, "all late results preserve keyboard focus");
@@ -429,7 +573,8 @@ async function run() {
     assert.equal(opened.length, 2, "editing the prepared input makes a new snapshot");
     assert.equal(resultNodes.at(-1).parent, opened[1].node);
     assert.equal(opened[1].node.parent, opened[0].node.parent);
-    assert.notEqual(opened[0].args.params.resource.uri, opened[1].args.params.resource.uri);
+    assert.equal(opened[0].args.params.resource.uri, opened[1].args.params.resource.uri,
+        "equal input bytes reuse the same uploaded document URI");
 
     activeResource = null;
     activeName = "bron.xml";
@@ -506,6 +651,8 @@ async function run() {
     await Promise.race([slowRound, new Promise((_, reject) =>
         setTimeout(() => reject(new Error("A result node must not keep testing pending")), 100))]);
     const slowInput = opened.at(-1).node;
+    assert(!slowInput.workspaceToetsingen.includes("116"),
+        "a result whose document node is still opening is not saved for restoration");
     assert.equal(slowInput.parent, sourceDocument);
     assert(!slowInput.classes.has("loading"),
         "testing from the source clears loading when a result document is still opening");
@@ -513,6 +660,8 @@ async function run() {
         .at(-1).contents.at(-1), /1\/1 toetsen afgerond/);
     slowNode.resolve(slowNode.value);
     await flush();
+    assert(slowInput.workspaceToetsingen.includes("116"),
+        "a successfully opened result is saved for restoration");
 
     activeResource = opened.at(-1).args.params.resource;
     activeName = "BoToVa-heen.xml";
@@ -525,6 +674,8 @@ async function run() {
         "testing an existing BoToVa input also clears loading before node activation");
     brokenNode.reject(new Error("Resultaatformulier kon niet openen"));
     await flush();
+    assert(!activeNode.workspaceToetsingen.includes("117"),
+        "a result whose document node failed to open is not saved for restoration");
     assert.match(alerts.at(-1), /Resultaatformulier kon niet openen/);
     assert.match(helpers.renderBotovaTestingOverview(activeNode),
         /botova-overview-run error/);
@@ -534,8 +685,8 @@ async function run() {
     queuedResponses.push({ promise: Promise.resolve(
         "<!-> Toetsingsresultaat-T12.xml\nno\n<!-> Toetsingsresultaat-T12-log.xml\n<log/>") });
     await helpers.toetsBotovaSikb(action, [12]);
-    const emptyRoundHtml = () => helpers.renderBotovaTestingOverview(activeNode)
-        .match(/<section class='botova-overview-group'><h3>T12<\/h3>[\s\S]*?<\/section>/)[0];
+    const emptyRoundHtml = () => overviewGroup(
+        helpers.renderBotovaTestingOverview(activeNode), "12");
     assert.match(emptyRoundHtml(), /botova-overview-run no-results/,
         "the response body is checked before its document node finishes opening");
     assert.doesNotMatch(emptyRoundHtml(), /data-botova-map=/);
@@ -559,7 +710,19 @@ async function run() {
     let elapsed = 0;
     let tick;
     let cancelled = false;
+    const elapsedCells = [0, 1].map(index => ({
+        hidden: true, textContent: "", getAttribute() { return String(index); }
+    }));
+    const elapsedParent = { getVar: () => ({ getForm: () => ({ qs: () => ({
+        getNode: () => ({ querySelectorAll: () => elapsedCells })
+    }) }) }) };
+    const elapsedRuns = [
+        { status: "pending", startedAt: 0 },
+        { status: "pending" }
+    ];
+    helpers.botovaTestingRuns.set(elapsedParent, elapsedRuns);
     const timed = helpers.botovaTestingProgressToast(action, "bron.xml", [12, 13], {
+        onUpdate: now => helpers.updateBotovaOverviewElapsed(elapsedParent, now),
         now: () => elapsed,
         setInterval(callback, delay) {
             assert.equal(delay, 1000);
@@ -571,17 +734,44 @@ async function run() {
             cancelled = true;
         }
     });
+    timed.setTarget(opened[0].node);
+    const timedToast = toasts.at(-1);
+    const timedLink = {
+        classList: { contains(name) { return name === "botova-testing-progress-link"; } },
+        parentNode: timedToast.elementNode,
+        style: {}
+    };
+    timedToast.events.mouseover({ target: timedLink });
     timed.start(0);
+    assert.match(timedToast.contents.at(-1), /text-decoration:underline;cursor:pointer/,
+        "a clock update keeps the filename underlined while hovered");
+    timedToast.events.mouseout({ target: timedLink });
+    assert.equal(elapsedCells[0].textContent, "<1 s", "timestamp zero is a valid start");
+    assert.equal(elapsedCells[0].hidden, false);
+    assert.equal(elapsedCells[1].hidden, true, "unstarted runs have no invented duration");
     elapsed = 65000;
     tick();
     assert.match(toasts.at(-1).contents.at(-1), /T12 <small[^>]*>\(1m 5s\)<\/small>/);
+    assert.match(timedToast.contents.at(-1), /text-decoration:none;cursor:pointer/,
+        "the next update keeps the filename unadorned after hover");
+    assert.equal(elapsedCells[0].textContent, "1 min 5 s");
+    elapsedRuns[0].finishedAt = elapsed;
     timed.advance(0);
+    elapsedRuns[1].startedAt = elapsed;
     timed.start(1);
     elapsed = 67000;
     tick();
     assert.match(toasts.at(-1).contents.at(-1), /T12 <small[^>]*>\(1m 5s\)<\/small>, T13 <small[^>]*>\(2s\)<\/small>/,
         "completed duration stays fixed while the next T-code runs");
+    assert.equal(elapsedCells[0].textContent, "1 min 5 s", "answered durations stop growing");
+    assert.equal(elapsedCells[1].textContent, "2 s", "each run has its own starting time");
+    elapsedRuns[0].status = "result";
+    tick();
+    assert.equal(elapsedCells[0].hidden, true, "completed rows no longer show a running timer");
     timed.finish("partial");
+    const contentsAtFinish = toasts.at(-1).contents.length;
+    tick();
+    assert.equal(toasts.at(-1).contents.length, contentsAtFinish, "stale callbacks cannot update after finish");
     assert(cancelled, "the timer stops on completion or error");
     assert.match(toasts.at(-1).contents.at(-1), /afgerond met fouten/);
 
@@ -651,9 +841,76 @@ async function run() {
         "</result></TestingConclusion>");
     await new Promise(resolve => setTimeout(resolve, 20));
     const afterRetry = helpers.renderBotovaTestingOverview(activeNode);
-    assert.match(afterRetry, /<h3>T116<\/h3>/);
+    assert.match(afterRetry, /data-botova-toggle='116' aria-expanded='false'/);
     assert.doesNotMatch(afterRetry, /data-botova-retry='116'/,
         "a successful later round leaves the old ambiguous failure without a retry button");
+    const compactRetry = overviewGroup(afterRetry, "116");
+    assert.equal((compactRetry.match(/botova-overview-run/g) || []).length, 1,
+        "a T-code with several rounds occupies one compact row");
+    assert.match(compactRetry, /-botova-overview.round 2/,
+        "the compact row represents the latest round");
+    assert.doesNotMatch(compactRetry, /botova-overview-summary/);
+    assert.equal(helpers.openBotovaOverviewFile({ up() { return activeNode; } }, {
+        target: { closest(selector) {
+            return selector === "[data-botova-toggle]" ?
+                { getAttribute() { return "116"; } } : null;
+        } },
+        preventDefault() {}, stopPropagation() {}
+    }), true);
+    assert.match(helpers.renderBotovaTestingOverview(activeNode),
+        /data-botova-toggle='116' aria-expanded='true'/);
+    const previewReady = deferred();
+    let previewPaints = 0;
+    const previewTab = { isSelected: () => true, setSelected(value) { assert.equal(value, true); } };
+    const previewForm = {
+        qs: () => previewTab,
+        vars(key) {
+            if(key === "parser-document-ready") return previewReady.promise;
+            assert.deepEqual(key, ["document.previewOnSelect"]);
+            return form => { assert.equal(form, previewForm); previewPaints++; };
+        }
+    };
+    const previewNode = { getVar: () => ({ getForm: () => previewForm }) };
+    helpers.activateBotovaTestingPreview(previewNode);
+    assert.equal(previewPaints, 0, "automatic BoToVa selection waits for parsing");
+    previewReady.resolve();
+    await flush();
+    assert.equal(previewPaints, 1, "an already selected preview explicitly renders without a tab round trip");
+    helpers.activateBotovaTestingPreview(previewNode);
+    await flush();
+    assert.equal(previewPaints, 2, "a reused input also invokes its idempotent preview hook");
+
+    activeNode = opened[0].node;
+    activeNode.dirty = false;
+    activeResource = opened[0].args.params.resource;
+    delete activeResource.botovaPrepared;
+    delete activeResource.botovaHash;
+    activeName = "BoToVa-heen.xml";
+    sourceXml = "<prepared/>";
+    const routeSelection = node(999);
+    tree.setSelection([routeSelection]);
+    const openedBeforeRestore = opened.length;
+    await helpers.toetsBotovaSikb(action, [12], { restored: true });
+    assert.equal(opened.length, openedBeforeRestore,
+        "a restored ZIP-backed input runs its test without opening another input");
+    assert.deepEqual(tree.selected, [routeSelection],
+        "rerunning tests does not replace the document selected by the URL");
+
+    activeResource.uri = "pouchdb://restored/input-731";
+    const callsBeforeRestoredTest = prepareCalls;
+    const restoredResponse = deferred();
+    queuedResponses.push(restoredResponse);
+    const restoredTest = helpers.toetsBotovaSikb(action, [101]);
+    await flush();
+    assert.equal(opened.length, openedBeforeRestore,
+        "starting a test on restored BoToVa-heen.xml does not create a nested input node");
+    assert.equal(prepareCalls, callsBeforeRestoredTest,
+        "an existing input is not prepared as a new source document");
+    restoredResponse.resolve("<!-> Toetsingsresultaat-T101.xml\n<TestingConclusion/>");
+    await restoredTest;
+    assert.equal(resultNodes.at(-1).parent, activeNode,
+        "new test results are attached directly to the existing restored input");
+
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

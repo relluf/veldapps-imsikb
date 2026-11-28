@@ -77,9 +77,24 @@ define(function(require) {
 	const paramGroupToetsoordeelSeverity = paramGroup => Math.max.apply(Math, (paramGroup.features || [])
 		.map(featureToetsoordeelSeverity)
 		.concat([0]));
+	const toetsoordeelColorPriority = toetsoordeel => {
+		const color = String(toetsoordeel && toetsoordeel.Kleur || "").toLowerCase();
+		if(/ff00ff|magenta/.test(color)) return 4;
+		if(/ff0000|ff3333|red/.test(color)) return 3;
+		if(/ffff00|yellow/.test(color)) return 2;
+		if(/00ff33|00ff00|green/.test(color)) return 1;
+		return 0;
+	};
+	const paramGroupColorPriority = (paramGroup, severity) => (paramGroup.features || [])
+		.reduce((highest, feature) => (feature.get("toetsoordelen") || [])
+			.reduce((priority, toetsoordeel) => toetsoordeelSeverity(toetsoordeel) === severity ?
+				Math.max(priority, toetsoordeelColorPriority(toetsoordeel)) : priority, highest), 0);
 	const defaultParamGroupForDepth = depth => (depth.paramGroups || []).reduce((best, paramGroup) => {
 		if(!best) return paramGroup;
-		return paramGroupToetsoordeelSeverity(paramGroup) > paramGroupToetsoordeelSeverity(best) ? paramGroup : best;
+		const severity = paramGroupToetsoordeelSeverity(paramGroup);
+		const bestSeverity = paramGroupToetsoordeelSeverity(best);
+		if(severity !== bestSeverity) return severity > bestSeverity ? paramGroup : best;
+		return paramGroupColorPriority(paramGroup, severity) > paramGroupColorPriority(best, severity) ? paramGroup : best;
 	}, null);
 	const testingFeatureStyle = (feature, resolution) => {
 		const color = feature.get("toetsoordeel_kleur") || "#ffcc33";
@@ -350,11 +365,13 @@ define(function(require) {
 		const key = opts.key || testingLayerKeyForItems(layerInfo, items);
 		const documentUris = testingDocumentUrisForItems(items);
 		const defaultDepth = created.depthItems.filter(depth => depth.key === "bovengrond")[0] || created.depthItems[0];
+		const defaultParamGroups = new Map();
 
 		cleanupLegacyTestingNodes(parent, map, key);
 
 		created.depthItems.forEach(depth => {
 			const defaultParamGroup = defaultParamGroupForDepth(depth);
+			defaultParamGroups.set(depth, defaultParamGroup);
 
 			depth.checked = depth === defaultDepth;
 			depth.layer.setVisible(depth.checked);
@@ -388,6 +405,7 @@ define(function(require) {
 		});
 
 		created.depthItems.forEach(depth => {
+			const defaultParamGroup = defaultParamGroups.get(depth);
 			const depthNode = layerNeeded.execute({
 				wantsNode: true,
 				parent: toetsingNode,
@@ -406,23 +424,35 @@ define(function(require) {
 				}
 			});
 
-			depth.paramGroups.forEach(paramGroup => layerNeeded.execute({
-				wantsNode: true,
-				parent: depthNode,
-				layer: {
-					name: paramGroup.name,
-					layer: paramGroup.layer,
-					source: paramGroup.source,
-					count: paramGroup.features.length,
-					legend: testingLegendForFeatures(paramGroup.features),
-					exclusive: key + "/" + depth.key,
-					runtime: true,
-					fixed: true,
-					closeable: false,
-					checked: paramGroup.checked,
-					document: layerInfo
-				}
+			const paramGroupNodes = depth.paramGroups.map(paramGroup => ({
+				paramGroup,
+				node: layerNeeded.execute({
+					wantsNode: true,
+					parent: depthNode,
+					layer: {
+						name: paramGroup.name,
+						layer: paramGroup.layer,
+						source: paramGroup.source,
+						count: paramGroup.features.length,
+						legend: testingLegendForFeatures(paramGroup.features),
+						exclusive: key + "/" + depth.key,
+						runtime: true,
+						fixed: true,
+						closeable: false,
+						checked: paramGroup.checked,
+						document: layerInfo
+					}
+				})
 			}));
+			paramGroupNodes.forEach(({ paramGroup, node }) => {
+				const checked = paramGroup === defaultParamGroup;
+				const layerConfig = node && node.vars && node.vars("layer");
+				const element = node && node.getNode && node.getNode();
+				const input = element && element.qs && element.qs("input");
+				if(layerConfig) layerConfig.checked = checked;
+				if(input) input.checked = checked;
+				paramGroup.layer.setVisible(checked);
+			});
 		});
 
 		return created.rootFeatures.length;

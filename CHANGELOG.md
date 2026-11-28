@@ -1,3 +1,27 @@
+### `2026/11/28` Restores BoToVa rounds and improves SIKB document navigation
+
+BoToVa input and results remain usable after workspace restoration, while large SIKB documents, validation messages and document map actions are easier to inspect.
+
+#### BoToVa input, results and map actions
+
+* Changes [src/botova/temporary-document.js]() and [src/vcl-comps/Tabs$/Document.sikb.js]() to restore the loadable `BoToVa-heen.xml` ZIP entry, recognize prepared input after reload and reuse its tree node during another test run.
+* Restores completed T-code rounds from the input document, keeps failures attached to their round and offers a retry only for inconclusive failed rounds.
+* Adds a live request timer, elapsed-time summaries and a clickable input filename in the testing toast without replacing the user's later tree selection.
+* Changes [src/ol/layers/Testing.js]() to select the strongest judgment when severities tie and connects testing layers to source geometry before shared map navigation.
+
+#### SIKB profiles and validation
+
+* Changes [src/DocumentModel.js](), [src/ol/layers/common.js]() and [src/profiles.js]() to speed identifier lookup and reuse sample relationships in large, shared XML graphs.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to pause hidden profile preparation, show filtered and total profile counts, keep the input node in view only when needed and open profile inspection compactly.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.css.js]() to align T-code controls, profile counts and testing summaries and remove horizontal overflow from the Options and Validation menus.
+* Improves validation navigation and messages in [src/vcl-comps/Tabs$/Document.sikb.js]() and [src/vcl-comps/Tabs$/Document.sikb.log.js](), including readable multi-line findings and persistent LogType colors after opening a new list.
+* Routes SIKB document and testing map actions through shared host navigation and builds BRO-SAD preview filters from their own form context.
+
+#### Documentation and regression coverage
+
+* Updates [LEESMIJ.md](), [.md]() and [PROMPTS.md]() for restored testing, map links, profile presentation and validation behavior.
+* Extends the BoToVa, traversal, profile, action, validation and log suites under [test/]() for restored input, timing, map links, large documents, menu placement and message rendering.
+
 ### `2026/11/15` Improves BoToVa result summaries, SIKB profiles and validation messages
 
 #### BoToVa result rounds and summaries

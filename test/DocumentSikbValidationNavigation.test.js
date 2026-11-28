@@ -196,4 +196,124 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
 assert.match(renderMessage("Warning · Controle: " + guid.filter),
     new RegExp("data-search='" + guid.filter + "'"), "the GUID link remains clickable");
 
+{
+    const start = source.indexOf("function enhanceSikbValidationData(");
+    const end = source.indexOf("function sikbValidationMessageText(", start);
+    const messagePrototype = vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
+        "../../../cavalion.org/cavalion-blocks/src/prototypes/Column.message.js"), "utf8"));
+    assert.strictEqual(messagePrototype[0], "Column");
+    const MessageColumn = {
+        apply(root, component, node, applied, fixUps) {
+            assert.strictEqual(root, component);
+            assert.strictEqual(node, null);
+            assert.deepStrictEqual(applied, []);
+            assert.deepStrictEqual(fixUps, []);
+            Object.entries(messagePrototype[1]).forEach(([name, value]) => {
+                component["set" + name[0].toUpperCase() + name.slice(1)](value);
+            });
+        }
+    };
+    const enhance = new Function("sikbSummaryLocalName", "textOf", "document", "MessageColumn",
+        source.slice(start, end) + "; return enhanceSikbValidationData;")(
+        name => String(name).split(":").pop().toLowerCase(),
+        value => value && typeof value === "object" ? String(value["#text"] || "") : String(value || ""),
+        { createElement() { return {}; } }, MessageColumn
+    );
+    let columnInitCalls = 0;
+    let renderCalls = 0;
+    let inheritedCalls = 0;
+    const vars = { "autoColumns.onColumnInit": function() {
+        assert.strictEqual(this, list);
+        columnInitCalls++;
+    } };
+    const columns = [];
+    const column = attribute => ({
+        getAttribute() { return attribute; },
+        getIndex() { return columns.indexOf(this); },
+        setIndex(index) {
+            columns.splice(columns.indexOf(this), 1);
+            columns.splice(index, 0, this);
+        },
+        setRowHeight(value) { this.height = value; },
+        setOnRenderCell(value) { this.renderer = value; },
+        setAutoWidth(value) { this.auto = value; },
+        setWidth(value) { this.width = value; },
+        autoWidth(label) { this.measured = label; }
+    });
+    columns.push(column("a:GroupName"), column("a:Message"), column("a:MessageType"));
+    const list = {
+        vars(name, value) {
+            if(arguments.length === 2) vars[name] = value;
+            return vars[Array.isArray(name) ? name[0] : name];
+        },
+        getColumns() { return columns; },
+        chain(name, handler) {
+            assert.strictEqual(this[name], undefined, "do not install duplicate handlers");
+            this[name] = handler;
+        },
+        inherited() { inheritedCalls++; return "default"; },
+        render_() { renderCalls++; }
+    };
+    const root = {
+        vars() { return { type: "sikb/validatieresultaat/1.0" }; },
+        qs() { return { qs() { return list; } }; }
+    };
+    enhance(root);
+    enhance(root);
+    assert.strictEqual(columns[0].getAttribute(), "a:MessageType");
+    assert.strictEqual(renderCalls, 1, "repeated activation is idempotent");
+    const messageColumn = columns.find(column => column.getAttribute() === "a:Message");
+    assert.strictEqual(messageColumn.width, 720);
+    assert.strictEqual(messageColumn.height, 69, "the Message column requests three 23px rows");
+    assert.strictEqual(messageColumn.auto, false, "content must wrap within the wider column");
+    const messageCell = {
+        ownerDocument: { createElement() { return { style: {} }; } },
+        appendChild(node) { this.content = node; }
+    };
+    const fullMessage = "<melding> ".repeat(200) + "Einde";
+    assert.strictEqual(messageColumn.renderer(messageCell, fullMessage.slice(0, 1024),
+        messageColumn, 0, null, { "#text": fullMessage }), false);
+    assert.strictEqual(messageCell.content.textContent, fullMessage,
+        "scrolling must retain the original text beyond the generic 1024-character limit");
+    assert.strictEqual(messageCell.content.className, "Column-message-content");
+    assert.strictEqual(messageCell.content.tabIndex, 0, "the scrollable text is keyboard accessible");
+    const cell = { appendChild(node) { this.pill = node; } };
+    for(const severity of ["Error", "Warning"]) {
+        assert.strictEqual(list.onColumnRenderCell(cell, "formatted", columns[0], 0, null,
+            { "#text": severity }), false);
+        assert.strictEqual(cell.pill.className, "sikb-validation-severity " + severity.toLowerCase());
+        assert.strictEqual(cell.pill.textContent, severity);
+        assert.strictEqual(cell.title, severity);
+    }
+    assert.strictEqual(list.onColumnRenderCell(cell, "Info", columns[0]), "default");
+    assert.strictEqual(list.onColumnRenderCell(cell, "Error", columns[1]), "default");
+    assert.strictEqual(inheritedCalls, 2, "other values and columns keep default rendering");
+    const rebuiltColumn = column("MessageType");
+    columns.push(rebuiltColumn);
+    vars["autoColumns.onColumnInit"].call(list, rebuiltColumn);
+    assert.strictEqual(columns[0], rebuiltColumn, "rebuilt columns also put MessageType first");
+    assert.strictEqual(columnInitCalls, 1, "preserve the existing column initializer");
+    const rebuiltMessage = column("other:Message");
+    columns.push(rebuiltMessage);
+    vars["autoColumns.onColumnInit"].call(list, rebuiltMessage);
+    assert.strictEqual(rebuiltMessage.width, 720, "rebuilt Message columns also wrap at 720px");
+    assert.strictEqual(rebuiltMessage.auto, false);
+    assert.strictEqual(rebuiltMessage.height, 69);
+    assert.strictEqual(rebuiltMessage.renderer, messageColumn.renderer);
+    let ready;
+    enhance({
+        vars: root.vars,
+        qs() { return { qs() { return null; }, once(event, callback) {
+            assert.strictEqual(event, "container-ready");
+            ready = callback;
+        } }; }
+    });
+    assert.strictEqual(typeof ready, "function", "support deferred Alphaview loading");
+    ready({ qs() { return list; } });
+    assert.strictEqual(renderCalls, 1);
+    enhance({ vars() { return { type: "sikb/14.9.0" }; }, qs() {
+        throw Error("ordinary SIKB data must keep its existing presentation");
+    } });
+}
+
 console.log("SIKB validation navigation tests passed");
