@@ -231,6 +231,126 @@ define(function(require) {
 		});
 		return targets;
 	}
+	// The SIKB relation may be present in either direction: an analysis sample
+	// has subsamples (10), or a field sample points to its analysis sample (9).
+	function fieldworkGraph(context) {
+		if(context.fieldworkGraph) return context.fieldworkGraph;
+		const samples = context.sampleObjects || context.objects.samples || [];
+		const filters = context.objects.filters || [];
+		const boreholes = context.boreholes || context.objects.boreholes || [];
+		const keyOf = value => String(value || "").replace(/^#/, "").replace(/^_/, "");
+		const identityKeys = object => {
+			const names = [object && object["immetingen:name"], object && object["imsikb0101:name"],
+				object && object.name].map(textOf).filter(Boolean).map(keyOf);
+			const gmlId = object && (object["@_gml:id"] || object["@gml:id"] || object["gml:id"] || object.gml_id);
+			return idKeysOf(object).map(keyOf).filter(key => key && (key === keyOf(gmlId) || !names.includes(key)));
+		};
+		const byId = new Map();
+		samples.forEach(sample => identityKeys(sample).forEach(key => {
+			if(!key) return;
+			if(!byId.has(key)) byId.set(key, sample);
+			else if(byId.get(key) !== sample) byId.set(key, null);
+		}));
+		const children = new Map();
+		const add = (parent, child) => {
+			if(!parent || !child || parent === child) return;
+			const values = children.get(parent) || [];
+			if(!values.includes(child)) values.push(child);
+			children.set(parent, values);
+		};
+		const related = (object, index, role) => resolveRelationTargets(object, index,
+			relation => role.test(relationRoleOf(relation)));
+		const isForward = /RelatedSamplingFeatureRollen:id:(?:8|10|11)(?:\b|$)|HeeftDeelmonster|IsGemiddeldeVan/i;
+		const isReverse = /RelatedSamplingFeatureRollen:id:(?:9|12)(?:\b|$)|In(?:Meng|Analyse|Toets)Monster/i;
+		samples.forEach(sample => {
+			related(sample, context.sampleIndex, isForward).forEach(child => add(sample, child));
+			related(sample, context.sampleIndex, isReverse).forEach(parent => add(parent, sample));
+		});
+		const filterIndex = indexObjects(filters);
+		const boreholeIndex = context.boreholeIndex || indexObjects(boreholes);
+		const filterBoreholes = new Map();
+		boreholes.forEach(borehole => related(borehole, filterIndex,
+			/RelatedSamplingFeatureRollen:id:5(?:\b|$)|HeeftPeilbuis/i).forEach(filter => {
+			const values = filterBoreholes.get(filter) || [];
+			if(!values.includes(borehole)) values.push(borehole);
+			filterBoreholes.set(filter, values);
+		}));
+		const resolve = input => {
+			const keys = identityKeys(input);
+			const root = keys.length ? byId.get(keys[0]) || null : null;
+			const visited = new Set();
+			const fieldSamples = [], matchedFilters = [], matchedBoreholes = [];
+			const samplesByBorehole = new Map();
+			const addUnique = (values, value) => { if(value && !values.includes(value)) values.push(value); };
+			const addBorehole = (borehole, sample, filter) => {
+				addUnique(matchedBoreholes, borehole);
+				const values = samplesByBorehole.get(borehole) || [];
+				addUnique(values, sample);
+				addUnique(values, filter);
+				samplesByBorehole.set(borehole, values);
+			};
+			const visit = sample => {
+				if(!sample || visited.has(sample)) return;
+				visited.add(sample);
+				const directBoreholes = related(sample, boreholeIndex,
+					/RelatedSamplingFeatureRollen:id:6(?:\b|$)|InBorehole/i);
+				const directFilters = related(sample, filterIndex,
+					/RelatedSamplingFeatureRollen:id:7(?:\b|$)|InFilter/i);
+				if(directBoreholes.length || directFilters.length) addUnique(fieldSamples, sample);
+				directBoreholes.forEach(value => addBorehole(value, sample));
+				directFilters.forEach(filter => {
+					addUnique(matchedFilters, filter);
+					(filterBoreholes.get(filter) || []).forEach(value => addBorehole(value, sample, filter));
+					related(filter, boreholeIndex, /RelatedSamplingFeatureRollen:id:4(?:\b|$)|HoortBijMeetObject/i)
+						.forEach(value => addBorehole(value, sample, filter));
+				});
+				(children.get(sample) || []).forEach(visit);
+			};
+			visit(root);
+			return { sample: root, samples: fieldSamples, filters: matchedFilters,
+				boreholes: matchedBoreholes, samplesByBorehole: samplesByBorehole };
+		};
+		return context.fieldworkGraph = { resolve: resolve };
+	}
+	const fieldworkTestingByXml = new WeakMap();
+	function fieldworkTestingFor(context) {
+		const sources = context && context.xml && fieldworkTestingByXml.get(context.xml);
+		return sources ? Array.from(sources.values()) : [];
+	}
+	function unlinkFieldworkTesting(context, sourceKey) {
+		const sources = context && context.xml && fieldworkTestingByXml.get(context.xml);
+		if(sources) sources.delete(sourceKey);
+	}
+	function linkFieldworkTesting(report, context, sourceKey) {
+		const graph = fieldworkGraph(context);
+		const bySample = new Map(), byFieldSample = new Map(), byFilter = new Map();
+		const analysesByFieldSample = new Map(), analysesByFilter = new Map();
+		const add = (map, key, row) => {
+			const values = map.get(key) || [];
+			if(!values.includes(row)) values.push(row);
+			map.set(key, values);
+		};
+		(report.sampleRows || []).forEach(row => {
+			const fieldwork = graph.resolve(row.sourceSample);
+			bySample.set(row.sourceSample, fieldwork);
+			fieldwork.samples.forEach(sample => add(byFieldSample, sample, row));
+			fieldwork.filters.forEach(filter => add(byFilter, filter, row));
+		});
+		(report.rows || []).forEach(row => {
+			if(!row.sample) return;
+			const fieldwork = bySample.get(row.sample) || graph.resolve(row.sample);
+			fieldwork.samples.forEach(sample => add(analysesByFieldSample, sample, row));
+			fieldwork.filters.forEach(filter => add(analysesByFilter, filter, row));
+		});
+		const links = { bySample: bySample, byFieldSample: byFieldSample, byFilter: byFilter,
+			analysesByFieldSample: analysesByFieldSample, analysesByFilter: analysesByFilter };
+		if(sourceKey && context.xml && typeof context.xml === "object") {
+			let sources = fieldworkTestingByXml.get(context.xml);
+			if(!sources) fieldworkTestingByXml.set(context.xml, sources = new Map());
+			sources.set(sourceKey, links);
+		}
+		return links;
+	}
 	function collectSampleObjects(xml) {
 		return Common.modelOfResult(xml).collectType("samples");
 	}
@@ -795,6 +915,62 @@ define(function(require) {
 	function collectSikbSharedObjects(xml) {
 		return Common.modelOfResult(xml).collectSharedObjects();
 	}
+	function collectProfileMeasurementPoints(context) {
+		const types = { boreholes: "Borehole", trenches: "Trench", plots: "Plot", measurementObjects: "MeasurementObject" };
+		const available = new Set();
+		Object.keys(types).forEach(group => {
+			(context.objects[group] || []).forEach(point => {
+				available.add(point);
+				context.objectTypeCache.set(point, types[group]);
+			});
+		});
+		const collections = [];
+		context.objects.projects.forEach(project => {
+			const key = ["imsikb0101:measurementObjects", "measurementObjects"].find(name =>
+				Object.prototype.hasOwnProperty.call(project, name));
+			if(key !== undefined) collections.push(project[key]);
+		});
+		// An explicit empty collection is authoritative, including an empty XML element.
+		if(!collections.length) return Array.from(available);
+
+		const selected = new Set();
+		const seen = new WeakSet();
+		const typeGroups = context.model.typeGroups || {};
+		const visit = value => {
+			if(value === undefined || value === null) return;
+			if(typeof value !== "object") {
+				const reference = normalizedReference(value);
+				if(reference) visit(context.objectIndex[reference] || context.objectIndex["#" + reference]);
+				return;
+			}
+			if(seen.has(value)) return;
+			seen.add(value);
+			if(value instanceof Array) {
+				value.forEach(visit);
+				return;
+			}
+			if(available.has(value)) selected.add(value);
+			const reference = normalizedReference(value);
+			if(reference) visit(context.objectIndex[reference] || context.objectIndex["#" + reference]);
+			Object.keys(types).forEach(group => {
+				(typeGroups[group] || []).forEach(key => {
+					arrX(value[key]).forEach(point => {
+						if(!point || typeof point !== "object") return;
+						context.objectTypeCache.set(point, types[group]);
+						selected.add(point);
+					});
+				});
+			});
+			if(!reference && (Object.prototype.hasOwnProperty.call(value, "immetingen:measurementObjectType") ||
+				Object.prototype.hasOwnProperty.call(value, "measurementObjectType"))) {
+				if(!context.objectTypeCache.has(value)) context.objectTypeCache.set(value, "MeasurementObject");
+				selected.add(value);
+			}
+			xlinkResolvedTargetsOf(value).forEach(visit);
+		};
+		collections.forEach(collection => arrX(collection).forEach(visit));
+		return Array.from(selected);
+	}
 	function createSikbObjectContext(result) {
 		const started = Date.now();
 		const model = Common.modelOfResult(result);
@@ -820,6 +996,8 @@ define(function(require) {
 				projects: fromView("projects"),
 				boreholes: fromView("boreholes"),
 				trenches: fromView("trenches"),
+				plots: fromView("plots"),
+				measurementObjects: fromView("measurementObjects"),
 				layers: fromView("layers"),
 				finishings: fromView("finishings"),
 				filters: fromView("filters"),
@@ -855,6 +1033,7 @@ define(function(require) {
 				}
 			}
 		};
+		context.measurementPoints = collectProfileMeasurementPoints(context);
 		model.objectContext = context;
 		if(result && !result.isSikbDocumentModel) result.sikbObjectContext = context;
 		return context;
@@ -932,7 +1111,7 @@ define(function(require) {
 			objects: shared.objects,
 			objectIndex: shared.objectIndex
 		};
-		context.boreholes = context.objects.boreholes;
+		context.boreholes = shared.measurementPoints;
 		context.profileElementEntries = context.objects.layers.map(target => ({ target: target, kind: "Laag" }))
 			.concat(context.objects.finishings.map(target => ({ target: target, kind: "Afwerking" })))
 			.concat(context.objects.filters.map(target => ({ target: target, kind: "Filter" })));
@@ -991,7 +1170,7 @@ define(function(require) {
 			analysesByTargetKey: null,
 			objects: shared.objects,
 			objectIndex: shared.objectIndex,
-			boreholes: shared.objects.boreholes,
+			boreholes: shared.measurementPoints,
 			profileElementEntries: profileElementEntries,
 			sampleObjects: shared.objects.samples,
 			sampleIndex: sampleIndex,
@@ -1159,7 +1338,7 @@ define(function(require) {
 				collectBoreholeProfileIntervals(borehole, contextXml, context.objectIndex, context);
 			profileParts.intervals += Date.now() - partStarted;
 			partStarted = Date.now();
-			const name = featureNameOf(borehole, sf("Borehole %d", index + 1));
+			const name = featureNameOf(borehole, sf("%s %d", cachedObjectTypeOf(context, borehole, "Meetpunt"), index + 1));
 			const startTime = objectDateFilterValueOf(borehole, ["immetingen:startTime", "imsikb0101:startTime", "startTime"]);
 			const endTime = objectDateFilterValueOf(borehole, ["immetingen:endTime", "imsikb0101:endTime", "endTime"]);
 			const depth = depthOf(borehole);
@@ -1271,6 +1450,10 @@ define(function(require) {
 		relationEntriesOf: relationEntriesOf,
 		relationRoleOf: relationRoleOf,
 		resolveRelationTargets: resolveRelationTargets,
+		fieldworkGraph: fieldworkGraph,
+		linkFieldworkTesting: linkFieldworkTesting,
+		fieldworkTestingFor: fieldworkTestingFor,
+		unlinkFieldworkTesting: unlinkFieldworkTesting,
 		legacySikbVersionOf: legacySikbVersionOf,
 		descriptionNormOf: descriptionNormOf,
 		sikbVersionOf: sikbVersionOf,

@@ -8,7 +8,7 @@ async function run() {
     const source = fs.readFileSync(path.resolve(__dirname,
         "../src/vcl-comps/Tabs$/Document.sikb.js"), "utf8");
     const start = source.indexOf("async function loadBotovaOverviewSummary(");
-    const end = source.indexOf("function botovaAnalysisLabel(", start);
+    const end = source.indexOf("async function openBotovaAnalysisData(", start);
     assert(start >= 0 && end > start);
 
     const worstConclusion = { code: "industry" };
@@ -24,7 +24,7 @@ async function run() {
             { conclusions: [], analyses: [{}, {}, {}, {}, {}] }
         ]
     };
-    const calls = { forceLoad: 0, selection: 0, refresh: 0 };
+    const calls = { forceLoad: 0, selection: 0, refresh: 0, parsed: [] };
     const form = { vars: key => {
         if(key === "parser-document-ready") return Promise.resolve();
         assert.deepEqual(key, ["parser-document-result"]);
@@ -35,7 +35,7 @@ async function run() {
         getForm() { return form; }
     };
     const tree = { setSelection() { calls.selection++; } };
-    const file = { node: {
+    const file = { text: "<result/>", uri: "/Toetsingsresultaat-T12.xml", node: {
         getVar: key => key === "control" ? control : undefined,
         getTree: () => tree
     } };
@@ -43,7 +43,7 @@ async function run() {
     const helpers = new Function(
         "createSikbObjectContext", "collectSikbSampleTestingReport",
         "filterSikbSampleTestingReport", "SikbSampleTestingRendering", "BotovaTesting",
-        "refreshBotovaTestingOverview", "escapeBotovaToastText", "sikbLocale",
+        "refreshBotovaTestingOverview", "escapeBotovaToastText", "sikbLocale", "parseSikbDocument", "req", "js",
         "const botovaSummaryQueues = new WeakMap();" + source.slice(start, end) +
         "; return { loadBotovaOverviewSummary, ensureBotovaOverviewSummary, renderBotovaOverviewSummary, formatBotovaDuration };"
     )(
@@ -68,7 +68,10 @@ async function run() {
         value => String(value),
         key => ({ "-botova-overview.duration": "Toetsduur", "-botova-duration.less-than-second": "<1 s",
             "-botova-duration.day": "d", "-botova-duration.hour": "u",
-            "-botova-duration.minute": "min", "-botova-duration.second": "s" })[key] || key
+            "-botova-duration.minute": "min", "-botova-duration.second": "s" })[key] || key,
+        async (text, doc) => { calls.parsed.push([text, doc.naam]); return result; },
+        () => ({ get: async () => ({ text: "<remote-result/>" }) }),
+        { get: (key, obj) => key.split(".").reduce((value, part) => value && value[part], obj) }
     );
 
     helpers.ensureBotovaOverviewSummary(parent, file);
@@ -76,7 +79,8 @@ async function run() {
     assert.equal(file.summary.status, "loading");
     await new Promise(resolve => setTimeout(resolve, 10));
     assert.equal(file.summary.status, "ready");
-    assert.equal(calls.forceLoad, 1, "the result document is instantiated once");
+    assert.equal(calls.forceLoad, 0, "background summaries never instantiate the result form");
+    assert.deepEqual(calls.parsed, [["<result/>", "Toetsingsresultaat-T12.xml"]]);
     assert.equal(calls.selection, 0, "background loading does not select a tree node");
     assert.equal(calls.refresh, 1);
     assert.equal(file.summary.analyses, 3);
@@ -96,6 +100,14 @@ async function run() {
     const timed = helpers.renderBotovaOverviewSummary(file, { startedAt: 100, finishedAt: 65100 });
     assert.match(timed, /Analyses 3 · Toetsduur: 1 min 5 s/);
     assert.doesNotMatch(helpers.renderBotovaOverviewSummary(file, { startedAt: 100 }), /Toetsduur/);
+    const notOpened = { text: "<direct/>", node: new Promise(() => {}) };
+    const directSummary = await helpers.loadBotovaOverviewSummary(notOpened);
+    assert.equal(directSummary.status, "ready", "available XML does not wait for the result node");
+    const stored = { uri: "/stored.xml", node: { getVar: key => key === "resource" ? { uri: "/stored.xml" } : control } };
+    const storedSummary = await helpers.loadBotovaOverviewSummary(stored);
+    assert.equal(storedSummary.status, "ready", "stored resources can be read without loading a form");
+    assert.equal(calls.forceLoad, 0);
+    await assert.rejects(helpers.loadBotovaOverviewSummary({ text: "" }), /niet beschikbaar/);
 
 }
 

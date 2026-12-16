@@ -6,7 +6,7 @@ const path = require("path");
 
 const source = fs.readFileSync(path.join(__dirname, "../src/vcl-comps/Tabs$/Document.sikb.js"), "utf8");
 const start = source.indexOf("function enableSikbFollowEditorByDefault(");
-const end = source.indexOf("function sikbSummaryLabel(", start);
+const end = source.indexOf("function sikbSummaryLocalName(", start);
 assert(start !== -1 && end > start);
 const enableDefault = new Function(source.slice(start, end) +
 	"return enableSikbFollowEditorByDefault;")();

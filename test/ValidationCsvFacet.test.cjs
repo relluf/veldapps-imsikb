@@ -25,8 +25,14 @@ const xml = node("rapport.xml");
 const other = node("ander.xml");
 const zip = { _controls: [csv, xml, other], setExpanded(value) { this.expanded = value; } };
 csv._parent = xml._parent = other._parent = zip;
-const root = { up() { return csv; } };
+let embeddedSource;
+const root = { up() { return csv; }, vars(key) {
+    return key[0] === "document.validationSource" ? embeddedSource : undefined;
+} };
 assert.strictEqual(api.sourceNodeFor(root), xml, "an exact XML sibling wins over another XML resource");
+embeddedSource = { node: other };
+assert.strictEqual(api.sourceNodeFor(root), other, "an embedded validation tab uses its own source context");
+embeddedSource = null;
 other.vars = path => path[0] === "resource" ? { name: "tweede.xml" } : null;
 csv.vars = path => path[0] === "resource" ? { name: "onbekend.csv" } : null;
 assert.strictEqual(api.sourceNodeFor(root), null, "ambiguous XML siblings must not be linked");
@@ -208,6 +214,7 @@ const alphaview = {
 	qs() { return list; }
 };
 const layoutRoot = {
+	vars() { return undefined; },
 	up() { return null; },
 	qs() { return alphaview; }
 };

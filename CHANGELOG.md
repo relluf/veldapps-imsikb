@@ -1,3 +1,82 @@
+### `2026/12/16` Expands SIKB exchange, BoToVa controls and BKN comparisons
+
+SIKB documents gain richer testing and profile controls, updated BKN workbooks and a TerraIndex conversion preview.
+
+#### BoToVa testing, results and maps
+
+* Updates [src/vcl-comps/Tabs$/Document.sikb.js]() with recent test choices, local progress, source navigation and technical actions behind Alt/Option.
+* Extends [src/botova/Testing.js](), [src/botova/stream-result.js]() and [src/testing/analysis-report.js]() with conclusion-specific test codes and source-linked sample and analysis results. Adds version-aware sample labels, aligned judgment badges and optional short URN codes in the facet.
+* Updates [src/ol/layers/Testing.js]() and the SIKB facet to group nested results, restore layers across inputs and expose map choices from known results without opening documents during menu setup.
+* Updates [src/vcl-comps/Tabs$/Document.sikb.css.js]() and [src/vcl-comps/Tabs$/Document.sikb.validation-csv.js]() for result presentation and source navigation. Removes the redundant Summary view while retaining document options.
+
+#### Profiles and BKN workbooks
+
+* Extends [src/DocumentModel.js]() and [src/profiles.js]() to use explicit project measurement objects for profiles, with a model fallback only when the project collection is absent.
+* Updates [src/ol/geometry.js]() and [src/ol/layers/Document.js]() to honor coordinate references and normalize source geometry to RD for map and export use.
+* Extends [src/export/BknTemplate.js]() with the eight-sheet [src/export/bkn-v202612.json]() template, project measurement points, sample intervals, soil and matrix values, NAP elevations and available BoToVa judgments.
+* Adds [src/xlsx/BknComparison.js]() and [src/vcl-comps/Tabs$/Document.xlsx.bkn-template.js]() for filename/URI recognition, sample and interval alignment, soil equivalence and coordinate tolerance. Registers the profile in [src/bxv.js]().
+
+#### TerraIndex conversion preview
+
+* Adds [src/terraindex/Document.js](), [src/terraindex/Analysis.js]() and [src/terraindex/SikbPreview.js]() for TerraIndex XML and archive recognition, mapping and relationship diagnostics, and a SIKB preview for supported field and laboratory records. Registers the XML profile in [src/bxv.js]().
+
+#### Documentation and coverage
+
+* Updates [README.md](), [LEESMIJ.md](), [.md]() and [PROMPTS.md]() and registers regression coverage in [package.json]().
+* Adds [test/BknComparison.test.cjs](), [test/BknTemplate.test.cjs](), [test/ProfileMeasurementPoints.test.cjs]() and [test/TerraIndex.test.cjs]() for comparison, export, project points and TerraIndex conversion.
+* Adds [test/BotovaDataView.test.cjs](), [test/BotovaFieldworkLoading.test.cjs](), [test/BotovaInputNodes.test.cjs](), [test/BotovaInputRecovery.test.cjs](), [test/BotovaRecentChoices.test.cjs](), [test/BotovaSampleTypeLookup.test.cjs]() and [test/BotovaTreeRoutes.test.cjs]() for testing data, recovery and navigation.
+* Adds [test/BotovaMapSelection.test.cjs](), [test/BotovaMapTreeControls.test.cjs](), [test/BotovaMapTreeUiContract.test.cjs]() and [test/SikbNestedTestingMap.test.cjs]() for map selection, restoration and nested results.
+* Adds [test/DocumentSikbOptions.test.cjs](), [test/DocumentSikbPreviewSubtabs.test.cjs](), [test/DocumentSikbSummaryRemoval.test.cjs]() and [test/DocumentSikbTechnicalOptions.test.cjs]() for document controls and view layout.
+
+### `2026/12/04` Improves BoToVa recovery, source views and map controls
+
+BoToVa input and results remain tied to the original SIKB document through recovery, Data inspection and map actions, while local loading keeps other documents usable.
+
+#### BoToVa input and testing lifecycle
+
+* Adds `document.workspace.recreateBotovaInput` in [src/vcl-comps/Tabs$/Document.sikb.js]() to regenerate an expired prepared input from its SIKB source and return the replacement node and URI.
+* Reuses an existing input node only for identical XML, including restored nodes and dirty editor content, and serializes concurrent opens for the same source and hash.
+* Keeps the original SIKB document selected for testing and puts **Profielen** and **Toetsing** behind the **Weergave** tab's chevron; the technical input remains separately accessible.
+* Applies local loading scope to prepared inputs, results and errors, and disables only the initiating testing controls until all concurrent requests finish.
+
+#### Data, fieldwork and validation
+
+* Extends [src/botova/Testing.js](), [src/botova/stream-result.js]() and [src/testing/analysis-report.js]() to preserve analysis relations, result values and timestamps across BoToVa rounds for the prepared input's Data tables.
+* Adds a fieldwork relation graph in [src/profiles.js]() that connects analysis samples and results to original field samples, filters and boreholes without changing source XML.
+* Enhances [src/vcl-comps/Tabs$/Document.sikb.js]() with refreshed **Analysemonsters** and **Analyseresultaten** tables, filters, fixed tab order, readable cells and shared judgment rendering.
+* Improves Data and preview validation links, selected-row colors and source fallback for nested results in [src/vcl-comps/Tabs$/Document.sikb.js]() and [src/vcl-comps/Tabs$/Document.sikb.css.js]().
+
+#### Map layers and coverage
+
+* Changes [src/ol/layers/Testing.js]() and [src/vcl-comps/Tabs$/Document.sikb.js]() to keep BoToVa layer signatures with their input, restore layers without overriding saved visibility and toggle the selected **Toon op kaart** state in the active map workspace.
+* Uses the original SIKB filename in testing progress and the document name in map completion messages, with a filename-only URI fallback.
+* Updates [LEESMIJ.md](), [.md]() and [PROMPTS.md]() for source navigation, Data, map and recovery behavior.
+* Adds [test/BotovaDataView.test.cjs](), [test/BotovaFieldworkLoading.test.cjs](), [test/BotovaInputNodes.test.cjs](), [test/BotovaInputRecovery.test.cjs](), [test/BotovaMapSelection.test.cjs]() and [test/DocumentSikbPreviewSubtabs.test.cjs]().
+* Extends the existing BoToVa, SIKB action, filter and validation suites under [test/]() and registers the new suites in [package.json]().
+
+### `2026/12/01` Adds BoToVa Data tables and shared SIKB source links
+
+Prepared BoToVa input now exposes document-bound sample and analysis tables, while SIKB validation messages and map actions follow the correct source and workspace context.
+
+#### BoToVa results in Data
+
+* Changes [src/botova/Testing.js]() to index testing conclusions by calculated analysis, preserving the relation to the original analysis instead of matching by parameter name.
+* Extends [src/botova/stream-result.js]() to retain numeric and text results, limit symbols and testing timestamps across XML namespace prefixes.
+* Extends [src/testing/analysis-report.js]() to build sample and analysis tables across result rounds, include calculated sum parameters and expose measured values, standardized values, units, thresholds and testing times without changing the input XML.
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() to project those tables into the prepared input's Data view, share judgment and threshold rendering, and offer soil/water, judgment and calculated-value filters.
+* Refreshes the Data projection when result rounds arrive or Data is selected, preserves sample/analysis tab order on narrow screens and ignores stale results after the source is reparsed.
+
+#### Validation links and map context
+
+* Changes [src/vcl-comps/Tabs$/Document.sikb.js]() and [src/vcl-comps/Tabs$/Document.sikb.css.js]() to render full validation messages with GUID and line/position links in Data and preview, including lists created after initial activation.
+* Resolves the XML source through the parent document chain for nested validation, log and testing results when no explicit source is linked, while retaining an explicit source choice when present.
+* Routes SIKB document map actions through the active resource workspace's map and home node when available.
+
+#### Documentation and regression coverage
+
+* Updates [LEESMIJ.md](), [.md]() and [PROMPTS.md]() for the Data tables, source navigation and workspace map routing.
+* Adds [test/BotovaDataView.test.cjs]() and updates [package.json]() and the BoToVa, action and validation suites under [test/]() for table contents, multiple rounds, refresh lifecycle and source links.
+
 ### `2026/11/28` Restores BoToVa rounds and improves SIKB document navigation
 
 BoToVa input and results remain usable after workspace restoration, while large SIKB documents, validation messages and document map actions are easier to inspect.

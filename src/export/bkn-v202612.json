@@ -1,0 +1,124 @@
+[
+  {
+    "name": "1001_Veldonderzoek",
+    "columns": ["Boornaam", "Deellocatie", "X", "Y", "Maaiveldhoogte_NAP_m", "Van_m_mv_wl", "Tot_m_mv_wl", "Van_NAP_m", "Tot_NAP_m", "Grondsoort", "Toevoeging 1", "Toevoeging 2", "Toevoeging 3", "Bzb 1", "Bzb 2", "Bzb 3", "Bzb 4", "Bzb 5", "Bzb 6", "Bzb 7", "Geurwaarneming", "Olie_water_reactie"],
+    "widths": [15.7109375, 11.85546875, 10.7109375, 10.7109375, 24.7109375, 16.0, 15.28515625, 12.7109375, 12.0, 23.28515625, 14.140625, 57.140625, 14.140625, 6.28515625, 6.28515625, 6.28515625, 6.28515625, 6.28515625, 6.28515625, 6.28515625, 17.85546875, 19.28515625],
+    "yellowHeaders": ["Grondsoort", "Toevoeging 1", "Toevoeging 2", "Toevoeging 3"],
+    "numberFormats": {"C": "0.00", "D": "0.00"}
+  },
+  {
+    "name": "1002_Landbodem",
+    "columns": ["Boornaam", "Deelmonster", "Van_m_mv_wl", "Tot_m_mv_wl", "Van_NAP_m", "Tot_NAP_m", "Grondsoort", "Mengmonster", "Matrix", "Analysepakket", "T101", "T104", "T129", "T130", "Mengmonster_PFAS", "PFAS_Overig", "SOM_PFOA", "SOM_PFOS"],
+    "widths": [15.7109375, 13.0, 16.0, 15.28515625, 12.7109375, 12.0, 11.85546875, 14.140625, 37.140625, 62.85546875, 22.140625, 22.28515625, 30.5703125, 27.85546875, 20.42578125, 13.85546875, 12.0, 12.0],
+    "yellowHeaders": ["Matrix", "Analysepakket", "T101", "T104", "T129", "T130"],
+    "judgmentColors": {
+      "T101": {
+        "Klasse landbouw/natuur": "92D050",
+        "Klasse wonen": "FFFF00",
+        "Klasse industrie": "FFC000",
+        "Klasse matig verontreinigd": "F2AA84",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T104": {
+        "Klasse algemeen toepasbaar": "92D050",
+        "Klasse licht verontreinigd": "FFFF00",
+        "Klasse matig verontreinigd": "FFC000",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T129": {
+        "Voldoet aan Emissietoetswaarde": "92D050",
+        "Overschrijding Emissietoetswaarde": "FF0000",
+        "Overschrijding Emissiewaarde": "FF0000"
+      },
+      "T130": {
+        "Voldoet aan Interventiewaarde": "92D050",
+        "Overschrijding Interventiewaarde": "FF0000"
+      }
+    }
+  },
+  {
+    "name": "1003_Waterbodem",
+    "columns": ["Boornaam", "Deelmonster", "Van_m_mv_wl", "Tot_m_mv_wl", "Van_NAP_m", "Tot_NAP_m", "Grondsoort", "Mengmonster", "Matrix", "Analysepakket", "T101", "T101B", "T103a", "T105", "T106", "T129", "Mengmonster_PFAS", "PFAS_Overig", "SOM_PFOA", "SOM_PFOS"],
+    "widths": [15.7109375, 13.0, 16.0, 15.28515625, 12.7109375, 12.0, 11.85546875, 14.140625, 37.140625, 62.85546875, 23.140625, 23.140625, 25.5703125, 30.7109375, 32.7109375, 30.5703125, 20.42578125, 13.85546875, 12.0, 12.0],
+    "yellowHeaders": ["Matrix", "Analysepakket", "T101", "T101B", "T103a", "T105", "T106", "T129"],
+    "judgmentColors": {
+      "T101": {
+        "Klasse landbouw/natuur": "92D050",
+        "Klasse wonen": "FFFF00",
+        "Klasse industrie": "FFC000",
+        "Klasse matig verontreinigd": "F2AA84",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T101B": {
+        "Klasse landbouw/natuur": "92D050",
+        "Klasse wonen": "FFFF00",
+        "Klasse industrie": "FFC000",
+        "Klasse matig verontreinigd": "F2AA84",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T103a": {
+        "Klasse algemeen toepasbaar": "92D050",
+        "Klasse licht verontreinigd": "FFFF00",
+        "Klasse matig verontreinigd": "FFC000",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T105": {
+        "Niet verspreidbaar": "FF0000",
+        "Niet verspreidbaar > interventiewaarde": "FF0000",
+        "Verspreidbaar": "92D050"
+      },
+      "T106": {
+        "Niet verspreidbaar": "FF0000",
+        "Niet verspreidbaar > interventiewaarde": "FF0000",
+        "Verspreidbaar": "92D050"
+      },
+      "T129": {
+        "Voldoet aan Emissietoetswaarde": "92D050",
+        "Overschrijding Emissietoetswaarde": "FF0000",
+        "Overschrijding Emissiewaarde": "FF0000"
+      }
+    }
+  },
+  {
+    "name": "1003a_Waterbodem_vak",
+    "columns": []
+  },
+  {
+    "name": "1005_Bouwstoffen",
+    "columns": ["Boornaam", "Deelmonster", "Van_m_mv_wl", "Tot_m_mv_wl", "Van_NAP_m", "Tot_NAP_m", "Bouwstof", "Mengmonster", "Matrix", "Analysepakket", "T116", "T117"],
+    "widths": [10.85546875, 13.0, 16.0, 15.28515625, 12.7109375, 12.0, 9.85546875, 14.140625, 37.140625, 62.85546875, 14.140625, 14.140625],
+    "yellowHeaders": ["Bouwstof", "Matrix", "Analysepakket", "T116", "T117"]
+  },
+  {
+    "name": "1006_Asfalt",
+    "columns": []
+  },
+  {
+    "name": "1007_Verontreinigingscontouren",
+    "columns": ["GIS_VlakNaam", "Mengmonsters", "Boringen ", "Grondsoort", "Van_m_mv_wl", "Tot_m_mv_wl", "Van_NAP_m", "Tot_NAP_m", "Matrix", "T101", "T101_Parameter", "T103a", "T103a_Parameter", "T116", "T116_Parameter", "T117", "T117_Parameter", "Mengmonster_PFAS", "PFAS_Overig", "SOM_PFOA", "SOM_PFOS", "Asbest"],
+    "widths": [15.42578125, 15.0, 10.28515625, 11.85546875, 16.0, 15.28515625, 12.7109375, 12.0, 37.140625, 23.140625, 16.5703125, 22.7109375, 17.85546875, 14.140625, 16.5703125, 14.140625, 16.5703125, 20.42578125, 13.85546875, 12.0, 12.0, 14.140625],
+    "yellowHeaders": ["Matrix", "T101", "T103a", "T116", "T117", "Asbest"],
+    "judgmentColors": {
+      "T101": {
+        "Klasse matig verontreinigd": "F2AA84",
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T103a": {
+        "Klasse sterk verontreinigd": "FF0000"
+      },
+      "T116": {
+        "Niet toepasbaar": "7030A0"
+      },
+      "T117": {
+        "Niet toepasbaar": "7030A0"
+      },
+      "Asbest": {
+        "Niet toepasbaar": "7F7F7F"
+      }
+    }
+  },
+  {
+    "name": "1008_Asbest",
+    "columns": []
+  }
+]

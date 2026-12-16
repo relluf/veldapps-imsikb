@@ -6,6 +6,8 @@ const path = require("path");
 
 const source = fs.readFileSync(path.resolve(__dirname,
     "../src/vcl-comps/Tabs$/Document.sikb.js"), "utf8");
+const css = fs.readFileSync(path.resolve(__dirname,
+    "../src/vcl-comps/Tabs$/Document.sikb.css.js"), "utf8");
 assert.match(source, /"-layout-auto\.label": "•"/);
 const start = source.indexOf("function sikbProfileNearViewport(");
 const end = source.indexOf("function noteSikbProfileInteraction(", start);
@@ -148,7 +150,7 @@ assert.strictEqual(stale.state.pendingVisible.size, 2,
     assert.deepStrictEqual(hydrated, ["A"]);
 }
 
-const layoutStart = source.indexOf("function sikbProfileLayoutOf(");
+const layoutStart = source.indexOf("function initializeSikbProfileLayout(");
 const layoutEnd = source.indexOf("function watchSikbProfileGridColumns(", layoutStart);
 assert.ok(layoutStart >= 0 && layoutEnd > layoutStart);
 const selected = {};
@@ -182,9 +184,14 @@ const previewTab = {
 const rootLayout = {
     isShowing() { return showing; },
     vars(name, value) {
-        if(Array.isArray(name)) return chosenLayout;
-        chosenLayout = value;
+        const key = Array.isArray(name) ? name[0] : name;
+        if(arguments.length > 1) {
+            if(key === "sikb.profile.layout") chosenLayout = value;
+            else this.values[key] = value;
+        }
+        return key === "sikb.profile.layout" ? chosenLayout : this.values[key];
     },
+    values: {},
     qs(selector) {
         if(selector === "#preview") return previewLayout;
         if(selector === "#tab-preview") return previewTab;
@@ -197,8 +204,33 @@ const previewLayout = {
 };
 const layoutHelpers = new Function("SIKB_PROFILE_LAYOUT_COUNTS", "sikbPreviewContentNodeOf",
     "attachSikbProfileZoom", "refreshSikbProfileZoom", "sikbProfilePlaceholderHeight",
-    source.slice(layoutStart, layoutEnd) + "\nreturn { setSikbProfileLayout, updateSikbProfileGridColumns, sikbProfileLayoutOf, syncSikbProfileLayoutOptions, sikbProfileLayoutHotkeys, setSikbProfileLayoutFromHotkey };")(
+    source.slice(layoutStart, layoutEnd) + "\nreturn { initializeSikbProfileLayout, setSikbProfileLayout, updateSikbProfileGridColumns, sikbProfileLayoutOf, syncSikbProfileLayoutOptions, sikbProfileLayoutHotkeys, setSikbProfileLayoutFromHotkey };")(
         counts, () => previewNode, () => {}, () => {}, () => 580);
+function initialPreview() {
+    const values = {};
+    return { up: () => rootLayout, vars(name, value) {
+        if(arguments.length > 1) values[name] = value;
+        return values[name];
+    } };
+}
+let initial = initialPreview();
+layoutHelpers.initializeSikbProfileLayout(initial, [{}]);
+assert.deepStrictEqual(chosenLayout, { direction: "horizontal", count: 1 });
+layoutHelpers.initializeSikbProfileLayout(initial, [{}, {}]);
+assert.equal(chosenLayout.count, 1, "a later render does not change the initial choice");
+chosenLayout = { direction: "horizontal", count: 3 };
+initial = initialPreview();
+layoutHelpers.initializeSikbProfileLayout(initial, [{}, {}]);
+assert.equal(chosenLayout.count, 2, "two profiles reduce an initial three-column layout");
+chosenLayout = { direction: "vertical", count: 3 };
+layoutHelpers.initializeSikbProfileLayout(initialPreview(), [{}]);
+assert.equal(chosenLayout.count, 3, "vertical layout remains unchanged");
+rootLayout.values["sikb.profile.layoutChosen"] = true;
+chosenLayout = { direction: "horizontal", count: 4 };
+layoutHelpers.initializeSikbProfileLayout(initialPreview(), [{}]);
+assert.equal(chosenLayout.count, 4, "an explicit user selection before rendering is preserved");
+delete rootLayout.values["sikb.profile.layoutChosen"];
+chosenLayout = undefined;
 layoutHelpers.updateSikbProfileGridColumns(previewLayout);
 assert.strictEqual(gridLayout.style.gridTemplateColumns, "repeat(3,minmax(0,1fr))");
 layoutHelpers.syncSikbProfileLayoutOptions(rootLayout);
@@ -340,8 +372,9 @@ const updateCount = new Function("js", "sikbPreviewContentNodeOf", "sikbLocale",
     } }, () => ({ querySelector(selector) {
         return selector === "[data-sikb-profile-count]" ? titleCount : null;
     } }), key => ({ "-profile-count.one": "1 profiel", "-profile-count.many": "%d profielen",
-        "-profile-count.filtered": "%d/%d profielen" })[key]);
-const titleCount = { textContent: "" };
+        "-profile-count.filtered": "%d/%d profielen",
+        "-profile-count.rendered": "%d van %d profielen gerenderd" })[key]);
+const titleCount = { textContent: "", attributes: {}, setAttribute(name, value) { this.attributes[name] = value; } };
 let headerContent;
 const countState = {
     profiles: new Array(14),
@@ -357,19 +390,54 @@ const countPreview = {
 updateCount(countPreview);
 assert.strictEqual(headerContent, "14 profielen <span class='sikb-filter-loaded'>(6)</span>",
     "zonder filter staat het totaal voorop en het geladen aantal tussen haakjes");
-assert.strictEqual(titleCount.textContent, "14 profielen");
+assert.strictEqual(titleCount.textContent, "6/14");
+assert.strictEqual(titleCount.attributes.title, "6 van 14 profielen gerenderd");
 countState.matches = new Array(8);
 countState.rendered = 3;
 updateCount(countPreview);
 assert.strictEqual(headerContent, "8/14 profielen <span class='sikb-filter-loaded'>(3)</span>",
     "bij filtering blijven treffers, totaal en geladen kaarten afzonderlijk zichtbaar");
 
-assert.strictEqual(titleCount.textContent, "8/14 profielen");
+assert.strictEqual(titleCount.textContent, "3/14");
+assert.strictEqual(titleCount.attributes["aria-label"], "3 van 14 profielen gerenderd");
 countState.matches = [];
 updateCount(countPreview);
-assert.strictEqual(titleCount.textContent, "0/14 profielen");
+assert.strictEqual(titleCount.textContent, "3/14", "only rendered cards are counted");
 countState.matches = countState.profiles;
 updateCount(countPreview);
-assert.strictEqual(titleCount.textContent, "14 profielen", "clearing filters restores the total");
+assert.strictEqual(titleCount.textContent, "3/14", "clearing filters does not invent rendered cards");
+
+const legendStart = source.indexOf("function renderSikbProfileLegend(");
+const legendEnd = source.indexOf("function normalizeSikbExportFileName(", legendStart);
+const renderLegend = new Function("SikbProfileRendering", "js", "sikbLocale",
+    source.slice(legendStart, legendEnd) + "\nreturn renderSikbProfileLegend;")(
+    { renderProfileLegend() { return "<div><span class='sikb-legend-norm'>NEN 6693</span></div>"; } },
+    { sf(format, ...values) { let index = 0; return format.replace(/%[Hd]/g, () => String(values[index++])); } },
+    () => "%d van %d profielen gerenderd");
+const legend = renderLegend("NEN 6693", [{}, {}]);
+assert.match(legend, /sikb-legend-norm[^>]*>NEN 6693<\/span><span class='sikb-legend-profile-count'/,
+    "the rendered count is placed directly after the description norm");
+assert.match(legend, /title='0 van 2 profielen gerenderd'[^>]*>0\/2<\/span>/,
+    "the initial indicator reports no cards rendered out of the collected total");
+
+const headerStart = source.indexOf("function renderSikbPreviewHeader(");
+const headerEnd = source.indexOf("function setSikbPreviewFiltersVisible(", headerStart);
+const renderHeader = new Function("renderSikbProjectSummaryContent", source.slice(headerStart, headerEnd) +
+    "\nreturn renderSikbPreviewHeader;")(() => "<strong>Project</strong>");
+assert.match(renderHeader({}, "", "", {}), /<strong>Project<\/strong>/);
+assert.doesNotMatch(renderHeader({}, "", "", {}), /data-sikb-profile-count/);
+const summaryStart = source.indexOf("function renderSikbProjectSummary(");
+assert.match(source.slice(summaryStart, headerStart), /return renderSikbPreviewHeader\(context, profileTitle, fallbackText, registry\)/,
+    "analysis and testing summaries use the same header renderer as profiles");
+assert.match(css, /sikb-profile-preview\.sikb-analysis-input-summary, \.sikb-profile-preview\.sikb-sample-testing-report[^\n]*padding-top:56px/,
+    "both report variants leave room for the shared header");
+
+const validatePopup = source.slice(source.indexOf('["vcl/ui/Popup", ("popup-validate-sikb")'),
+    source.indexOf('["vcl/ui/Popup", ("popup-show-on-map-sikb")'));
+assert.match(validatePopup, /classes: "document-validate-menu"/);
+assert.doesNotMatch(validatePopup, /padding:\s*6px 0/,
+    "the validation popup inherits the same outer padding as the testing menu");
+assert.match(validatePopup, /SIKB_VALIDATION_TYPES\.map/,
+    "the validation actions remain in the menu");
 
 console.log("SIKB profile batch timing and layout tests passed");

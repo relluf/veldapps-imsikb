@@ -6,6 +6,11 @@ define(function(require) {
 	require("veldapps-ol/proj/RD");
 
 	const TARGET_PROJECTION = "EPSG:28992";
+	// SIKB coordinates are in RD New after parsing. Keep the datum conversion
+	// independent of the map application's mutable EPSG:28992 registration.
+	const RD_PROJECTION = "+proj=sterea +lat_0=52.15616055555555 +lon_0=5.38763888888889 " +
+		"+k=0.9999079 +x_0=155000 +y_0=463000 +ellps=bessel +units=m " +
+		"+towgs84=565.2369,50.0087,465.658,-0.406857330322398,0.350732676542563,-1.8703473836068,4.0812 +no_defs";
 
 	const arrX = value => value === undefined || value === null ? [] : Array.isArray(value) ? value : [value];
 	const textOf = value => value && typeof value === "object" ? (value["#text"] || value._Data || value._data || value.text || value._ || value.value || "") : value;
@@ -75,29 +80,46 @@ define(function(require) {
 
 	const isWgs84Coordinate = coordinate => coordinate && coordinate[0] >= 3 && coordinate[0] <= 8 && coordinate[1] >= 50 && coordinate[1] <= 54;
 	const isWgs84AxisFlippedCoordinate = coordinate => coordinate && coordinate[0] >= 50 && coordinate[0] <= 54 && coordinate[1] >= 3 && coordinate[1] <= 8;
-	const normalizeWgs84Coordinate = coordinate => isWgs84AxisFlippedCoordinate(coordinate) ? [coordinate[1], coordinate[0]] : coordinate;
+	const normalizeWgs84Coordinate = (coordinate, latitudeFirst = false) => {
+		if(isWgs84Coordinate(coordinate)) return coordinate;
+		if(!latitudeFirst && !isWgs84AxisFlippedCoordinate(coordinate)) return coordinate;
+		const [latitude, longitude, ...rest] = coordinate;
+		return [longitude, latitude, ...rest];
+	};
 
 	const transformCoordinateToRD = (coordinate, srsName) => {
 		if(!coordinate || coordinate.length < 2) {
 			return coordinate;
 		}
 
-		if(!srsName || srsName === TARGET_PROJECTION || /28992/.test(srsName)) {
+		const name = String(srsName || "").trim();
+		const epsg = /(?:^EPSG:|^urn:ogc:def:crs:EPSG:[^:]*:|\/def\/crs\/EPSG\/[^/]+\/|\/gml\/srs\/epsg\.xml#)(\d+)$/i.exec(name);
+		const source = epsg ? "EPSG:" + epsg[1] : name;
+		if(source === TARGET_PROJECTION) return coordinate;
+		if(!source) {
 			return isWgs84Coordinate(coordinate) || isWgs84AxisFlippedCoordinate(coordinate) ?
-				proj4("EPSG:4326", TARGET_PROJECTION, normalizeWgs84Coordinate(coordinate)) :
+				proj4("EPSG:4326", RD_PROJECTION, normalizeWgs84Coordinate(coordinate)) :
 				coordinate;
+		}
+		if(source === "EPSG:4326") {
+			const latitudeFirst = /^(?:urn:|https?:)/i.test(name);
+			return proj4("EPSG:4326", RD_PROJECTION, normalizeWgs84Coordinate(coordinate, latitudeFirst));
+		}
+		if(/(?:^|[:/])CRS84$/i.test(source)) {
+			return proj4("EPSG:4326", RD_PROJECTION, coordinate);
 		}
 
 		try {
-			return proj4(srsName, TARGET_PROJECTION, coordinate);
+			return proj4(source, RD_PROJECTION, coordinate);
 		} catch(e) {
-			return proj4("EPSG:4326", TARGET_PROJECTION, normalizeWgs84Coordinate(coordinate));
+			return null;
 		}
 	};
 
-	const transformCoordinatesToRD = (coordinates, srsName) => coordinates.map(coordinate => transformCoordinateToRD(coordinate, srsName));
+	const transformCoordinatesToRD = (coordinates, srsName) =>
+		coordinates.map(coordinate => transformCoordinateToRD(coordinate, srsName));
 
-	const pointGeometryFrom = point => {
+	const pointGeometryFrom = (point, enclosingSrsName) => {
 		point = Array.isArray(point) ? point[0] : point;
 		if(!point) {
 			return null;
@@ -108,9 +130,9 @@ define(function(require) {
 			typeof point === "string" ? point : ""
 		].concat(collectValuesForKeys(point, ["gml:pos", "pos", "gml:coordinates", "coordinates"]));
 		const coordinates = values.map(coordinatePairsFromText).filter(value => value.length)[0] || [];
-		const coordinate = transformCoordinateToRD(coordinates[0], srsNameOf(point));
+		const coordinate = transformCoordinateToRD(coordinates[0], srsNameOf(point) || enclosingSrsName);
 
-		return coordinate ? new ol.geom.Point(coordinate) : null;
+		return coordinate && coordinate.every(Number.isFinite) ? new ol.geom.Point(coordinate) : null;
 	};
 
 	const polygonCandidatesFrom = geometry => {
@@ -149,8 +171,10 @@ define(function(require) {
 						.map(value => value[0]);
 				}
 
-				coordinates = closeRing(transformCoordinatesToRD(coordinates, srsNameOf(polygon) || srsNameOf(source) || srsNameOf(ring)));
-				return coordinates.length ? [coordinates] : null;
+				const srsName = srsNameOf(polygon) || srsNameOf(source) || srsNameOf(ring);
+				const projected = transformCoordinatesToRD(coordinates, srsName);
+				return projected.length && projected.every(coordinate => coordinate && coordinate.every(Number.isFinite)) ?
+					[closeRing(projected)] : null;
 			})
 			.filter(Boolean);
 
@@ -201,7 +225,7 @@ define(function(require) {
 
 		const point = firstValueForKeys(geometry, ["gml:Point", "Point"]) || (/Point/.test(Object.keys(geometry)[0] || "") ? geometry : null);
 		if(point) {
-			return pointGeometryFrom(point);
+			return pointGeometryFrom(point, srsNameOf(geometry));
 		}
 
 		const polygon = firstValueForKeys(geometry, ["gml:Polygon", "Polygon"]) || (/Polygon/.test(Object.keys(geometry)[0] || "") ? geometry : null);

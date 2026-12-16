@@ -130,13 +130,26 @@ define(function(require) {
 			}
 		};
 	};
-	const addLayerEntriesToMap = (OL, info, entries) => {
+	const addLayerEntriesToMap = (OL, info, entries, opts) => {
 		const layerNeeded = OL && OL.qs && OL.qs("#ol-layer-needed");
 
 		entries = (entries || []).filter(entry => entry && entry.features && entry.features.length);
 		if(!layerNeeded || !entries.length) return 0;
 
 		const parent = findDocumentLayerNode(OL, info);
+		let existingCount = 0;
+		if(opts && opts.skipExisting && parent && parent.getControls) {
+			const keys = new Set(parent.getControls().map(node => {
+				const layer = node.vars && node.vars("layer");
+				return layer && (layer.persistKey || layer.key);
+			}));
+			entries = entries.filter(entry => {
+				if(!keys.has(layerKeyForInfo(info) + "/" + entry.key)) return true;
+				existingCount += entry.features.length;
+				return false;
+			});
+			if(!entries.length) return existingCount;
+		}
 		const events = entries.map(entry => eventForEntry(info, parent, entry));
 
 		if(events.length === 1) {
@@ -144,7 +157,7 @@ define(function(require) {
 		} else {
 			layerNeeded.execute({ layers: events });
 		}
-		return entries.reduce((count, entry) => count + entry.features.length, 0);
+		return entries.reduce((count, entry) => count + entry.features.length, existingCount);
 	};
 	const collectLayerEntries = (result, layerModules, opts) => {
 		opts = opts || {};
@@ -314,7 +327,7 @@ define(function(require) {
 			}));
 		const collectDuration = Date.now() - collectStarted;
 		const layerStarted = Date.now();
-		const added = addLayerEntriesToMap(OL, info, entries);
+		const added = addLayerEntriesToMap(OL, info, entries, opts);
 		const layerDuration = Date.now() - layerStarted;
 		const timing = {
 			total: Date.now() - started,

@@ -83,7 +83,7 @@ const fastPathDependencies = {
         throw new Error("A result without boreholes must not compute a profile description norm");
     } },
     legacySikbVersionOf: () => null,
-    createSikbObjectContext: () => ({ objects: { boreholes: [], samples: [{}] } }),
+    createSikbObjectContext: () => ({ measurementPoints: [], objects: { boreholes: [], samples: [{}] } }),
     collectSikbSampleTestingReport: () => ({ rows: [{}], testedRows: [{}], linkStats: {} }),
     updateSikbPreviewProgress: (action, title) => progress.push(title),
     yieldSikbPreviewPaint: () => { paintedFrames++; return Promise.resolve(); },
@@ -123,6 +123,62 @@ const previewHtml = { setContent(value) { previewContent = value; } };
 const action = { ud(id) {
     return id === "#preview" ? preview : id === "#sikb_preview_html" ? previewHtml : null;
 } };
+async function verifyProfileRenderDuringTesting() {
+    const values = new Map();
+    const rootValues = new Map();
+    const root = { vars(key, value) {
+        key = Array.isArray(key) ? key[0] : key;
+        if(arguments.length > 1) rootValues.set(key, value);
+        return rootValues.get(key);
+    } };
+    const profilePreview = { addClass() {}, up: () => root, vars(key, value) {
+        if(arguments.length > 1) values.set(key, value);
+        return values.get(key);
+    } };
+    let content = "";
+    const html = { setContent(value) { content = value; }, getNode: () => ({}) };
+    const filterPanel = { hide() {} };
+    const profileAction = { ud(id) {
+        return id === "#preview" ? profilePreview : id === "#sikb_preview_html" ? html :
+            id === "#sikb_preview_filter_panel" ? filterPanel : null;
+    } };
+    const pendingStart = source.indexOf("function renderSikbPreviewPending(action)");
+    const pendingEnd = source.indexOf("function updateSikbPreviewProgress(", pendingStart);
+    const pending = new Function("detachSikbPreviewLazyLoading", "sikbPreviewUseVclFilters",
+        source.slice(pendingStart, pendingEnd) + "\nreturn renderSikbPreviewPending;")(() => {}, () => false);
+    pending(profileAction);
+    assert.match(content, /Weergave voorbereiden/, "the actual pending path runs without missing variables");
+    const layoutStart = source.indexOf("function initializeSikbProfileLayout(");
+    const layoutEnd = source.indexOf("function sikbProfileLayoutOf(", layoutStart);
+    const initialize = new Function("syncSikbProfileLayoutOptions", source.slice(layoutStart, layoutEnd) +
+        "\nreturn initializeSikbProfileLayout;")(() => {});
+    const profile = { name: "Meetpunt 1", intervals: [] };
+    const deps = {
+        ...fastPathDependencies,
+        SikbProfiles: { sikbVersionOf: () => 14.8, descriptionNormOf: () => "NEN 6693" },
+        createSikbObjectContext: () => ({ measurementPoints: [{}], objects: { boreholes: [{}], testingConclusions: [{}] } }),
+        collectSikbSampleTestingReport: () => null,
+        collectBoreholeProfiles: () => ({ profiles: [profile], context: {}, timing: {} }),
+        assignSikbProfileSourceGuids: () => {}, collectSikbPreviewStats: () => [],
+        initializeSikbProfileLayout: initialize, sikbPreviewUseVclFilters: () => false,
+        sikbProfileNow: () => 0, renderSikbProfileSourceBookmarks: () => "PROFILE-PLACEHOLDER",
+        renderSikbPreviewHeader: () => "<header>Project</header>", renderSoilPatternDefs: () => "",
+        renderSikbPreviewFilterControls: () => "", renderSikbProfileLegend: () => "<footer>Legenda</footer>",
+        sikbLocale: () => "Scroll", js: { sf(format, ...args) {
+            let index = 0; return format.replace(/%[dHs]/g, () => String(args[index++]));
+        } },
+        logSikbProfileTiming: () => {}, SIKB_PREVIEW_INITIAL_BATCH_SIZE: 1, SIKB_PREVIEW_BATCH_SIZE: 20,
+        attachSikbPreviewLazyLoading: () => {}, watchSikbProfileGridColumns: () => {},
+        attachSikbPreviewFilters: () => {}, scheduleSikbPreviewApplyFilters: () => Promise.resolve(),
+        scheduleSikbProfilePreparation: () => {}
+    };
+    const renderProfiles = new Function(...Object.keys(deps), source.slice(previewStart, previewEnd) +
+        "\nreturn renderSikbPreview;")(...Object.values(deps));
+    assert.equal(await renderProfiles(profileAction, { type: "sikb/14.8.0", view: {} }), 1);
+    assert.match(content, /PROFILE-PLACEHOLDER/, "the real profile-render path installs the profile output");
+    assert.equal(values.get("sikb.preview.render-state").profiles[0], profile);
+    assert.deepEqual(rootValues.get("sikb.profile.layout"), { direction: "horizontal", count: 1 });
+}
 fastPath(action, { type: "sikb/14.8.0", view: {} }).then(async count => {
     assert.equal(count, 1);
     assert.equal(previewContent, "RESULTAAT");
@@ -140,6 +196,8 @@ fastPath(action, { type: "sikb/14.8.0", view: {} }).then(async count => {
     assert.match(suppliedOverview, /data-botova-overview/,
         "the restored preview provides a target for asynchronous result updates");
     assert.match(previewContent, /HERSTELDE TOETSINGEN/);
+    await verifyProfileRenderDuringTesting();
+    console.log("SIKB pending and profile rendering work with testing results present");
 }).catch(error => {
     console.error(error);
     process.exitCode = 1;

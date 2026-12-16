@@ -231,3 +231,7 @@ Als `options.lazy === false`, gebruikt de helper de volledige collectie via `Pro
 ```
 
 Er zit bewust geen harde VCL-afhankelijkheid in deze helper. Een VCL-scherm mag inspectie- of formattercallbacks meegeven, maar de kaartpreview kan ook zonder die callbacks renderen.
+
+## Telling van toetslagen
+
+De toetsingsnode telt unieke meetpuntidentiteiten uit de vectorbronnen van geselecteerde grondlagen en parametergroepen. Een locatie die in meerdere actieve dieptes voorkomt telt eenmaal. De toetsingslink toont actief/beschikbaar: bij een uitgeschakelde toetsing is het actieve aantal nul en blijft het beschikbare aantal van de bewaarde selectie zichtbaar. Grondlagen tonen het actieve aantal naast hun bestaande totaal. De kaartuitsnede is geen selectiecriterium. De optionele kaartboomcallback `countCurrent()` levert het actieve aantal en `refreshCount()` ververst de bestaande telnode.

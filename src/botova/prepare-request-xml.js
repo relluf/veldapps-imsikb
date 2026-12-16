@@ -109,7 +109,7 @@ define(function() {
 		});
 
 		const samples = descendants(document, IMSIKB, "Sample").concat(descendants(document, IMMETINGEN, "Sample"));
-		if(!samples.length) throw new Error("Geen analysemonsters (Sample) gevonden voor BoToVa.");
+		if(!samples.length) throw new Error("Dit document bevat geen analysemonsters voor de BoToVa-toetsing.");
 		const sampleAnalysisIds = Object.create(null);
 		const referencesById = Object.create(null);
 		samples.filter(sample => !isFieldSample(sample)).forEach(sample =>

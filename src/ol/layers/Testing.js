@@ -200,6 +200,7 @@ define(function(require) {
 			.join(", ");
 
 		feature.set("name", js.sf("%s: %s", group.measureName, label));
+		feature.set("sikb:testing-location-key", group.key);
 		feature.set("toetsoordelen", group.toetsoordelen);
 		feature.set("toetsmeldingen", group.toetsmeldingen);
 		feature.set("toetsoordeel_kleur", toetsoordeel && toetsoordeel.Kleur);
@@ -351,6 +352,83 @@ define(function(require) {
 			}
 		});
 	};
+	const testingVisibilityClick = ({ node, event, isChecked, setChecked }) => {
+		const parent = node.getParent();
+		const siblings = parent && parent.getControls ? parent.getControls().filter(sibling => {
+			const config = sibling.vars && sibling.vars("layer");
+			return config && config.workspace && config.workspace.layerType === "testing";
+		}) : [node];
+		const states = new Map(siblings.map(sibling => [sibling, isChecked(sibling)]));
+		const selectOnly = !states.get(node) || siblings.some(sibling => sibling !== node && states.get(sibling));
+		siblings.forEach(sibling => {
+			const current = states.get(sibling);
+			const checked = event.altKey ? (sibling === node ? current : !current) :
+				event.shiftKey ? (sibling === node ? !current : current) : sibling === node && selectOnly;
+			if(sibling === node || checked !== current) setChecked(sibling, checked);
+		});
+	};
+	const worstTestingAssessment = assessments => (assessments || [])
+		.filter(item => item && item.Kleur && item.Kleur !== "transparent" &&
+			toetsoordeelSeverity(Object.assign({}, item, { Kleur: "" })) > 0)
+		.slice().sort((left, right) => toetsoordeelSeverity(right) - toetsoordeelSeverity(left) ||
+			toetsoordeelColorPriority(right) - toetsoordeelColorPriority(left))[0] || null;
+	const worstAssessmentForParamGroup = paramGroup => {
+		const source = paramGroup.source;
+		const features = source && source.getFeatures instanceof Function ? source.getFeatures() : paramGroup.features || [];
+		return worstTestingAssessment(features.reduce((all, feature) =>
+			all.concat(feature.get("toetsoordelen") || []), []));
+	};
+	const updateTestingLegendSummaries = (testingNode, depths) => {
+		const assessments = depths.map(({ depthNode, paramGroupNodes }) => {
+			const depthConfig = depthNode.vars("layer") || {};
+			const saved = depthNode.vars("layer.group.checkedStates") || {};
+			const selected = paramGroupNodes.find(entry => entry.node.vars("layer").checked === true) ||
+				(depthConfig.checked === false && paramGroupNodes.find(entry => saved[entry.paramGroup.name] === true));
+			const worst = selected && worstAssessmentForParamGroup(selected.paramGroup);
+			depthConfig.summaryLegend = worst ? { color: worst.Kleur, title: toetsoordeelHintLabel(worst) } : null;
+			if(depthConfig.refreshSummaryLegend) depthConfig.refreshSummaryLegend();
+			return worst;
+		});
+		const worst = worstTestingAssessment(assessments);
+		const config = testingNode.vars("layer") || {};
+		config.summaryLegend = worst ? { color: worst.Kleur, title: toetsoordeelHintLabel(worst) } : null;
+		if(config.refreshSummaryLegend) config.refreshSummaryLegend();
+	};
+	const renderedTestingCounts = (map, testingLayer, testingNode, depths, selectionMemory) => {
+		const layers = map && map.getLayers && map.getLayers();
+		const included = layers && layers.getArray ? layers.getArray().includes(testingLayer) :
+			(testingNode.vars("layer") || {}).checked !== false;
+		const active = included && (!(testingLayer.getVisible instanceof Function) || testingLayer.getVisible());
+		const all = new Set();
+		const depthCounts = new Map();
+		const saved = testingNode.vars("layer.group.checkedStates") || {};
+		depths.forEach(({ depth, depthNode, paramGroupNodes }) => {
+			const selected = new Set();
+			const remembered = selectionMemory && selectionMemory.get(depth);
+			const depthVisible = depth.layer.getVisible();
+			const depthSelected = active ? depthVisible : depthVisible || (remembered ? remembered.selected :
+				(saved[depth.name] !== undefined ? saved[depth.name] : depth.checked === true));
+			const depthSaved = depthNode.vars("layer.group.checkedStates") || {};
+			const anyVisible = paramGroupNodes.some(({ paramGroup }) => paramGroup.layer.getVisible());
+			if(depthSelected) paramGroupNodes.forEach(({ paramGroup }) => {
+				const selectedGroup = active || anyVisible ? paramGroup.layer.getVisible() :
+					remembered ? remembered.groups.has(paramGroup) :
+					depthSaved[paramGroup.name] !== undefined ? depthSaved[paramGroup.name] :
+					saved[paramGroup.name] !== undefined ? saved[paramGroup.name] : paramGroup.checked === true;
+				if(!selectedGroup) return;
+				const features = paramGroup.source && paramGroup.source.getFeatures ?
+					paramGroup.source.getFeatures() : paramGroup.features || [];
+				features.forEach(feature => {
+					if(feature.getGeometry instanceof Function && !feature.getGeometry()) return;
+					const key = feature.get("sikb:testing-location-key");
+					selected.add(key === undefined || key === null ? feature : key);
+				});
+			});
+			selected.forEach(key => all.add(key));
+			depthCounts.set(depth, active ? selected.size : 0);
+		});
+		return { total: active ? all.size : 0, available: all.size, depths: depthCounts };
+	};
 	const addToMap = (OL, layerInfo, items, opts) => {
 		const layerNeeded = OL && OL.qs && OL.qs("#ol-layer-needed");
 		const map = OL && OL.vars && OL.vars("map");
@@ -362,20 +440,63 @@ define(function(require) {
 
 		const created = createLayerForItems(items);
 		const parent = opts.parent;
+		const hasTestingSibling = parent && parent.getControls && parent.getControls().some(node => {
+			const config = node.vars && node.vars("layer");
+			return config && config.workspace && config.workspace.layerType === "testing";
+		});
+		const initialChecked = opts.checked !== undefined ? opts.checked : !hasTestingSibling;
+		let ancestorEnabled = true;
+		for(let node = parent; node; node = node.getParent && node.getParent()) {
+			if(node.vars && node.vars("layer.group.checked") === false) ancestorEnabled = false;
+		}
 		const key = opts.key || testingLayerKeyForItems(layerInfo, items);
 		const documentUris = testingDocumentUrisForItems(items);
 		const defaultDepth = created.depthItems.filter(depth => depth.key === "bovengrond")[0] || created.depthItems[0];
 		const defaultParamGroups = new Map();
+		const summaryDepths = [];
+		const selectionMemory = new Map();
+		const countListeners = [];
+		let summaryPending = false;
+		let summaryDisposed = false;
+		const scheduleSummary = () => {
+			if(summaryPending || summaryDisposed) return;
+			summaryPending = true;
+			Promise.resolve().then(() => {
+				summaryPending = false;
+				if(summaryDisposed) return;
+				updateTestingLegendSummaries(toetsingNode, summaryDepths);
+				const counts = renderedTestingCounts(map, created.layer, toetsingNode, summaryDepths, selectionMemory);
+				const text = toetsingNode._node && toetsingNode.getNode("text");
+				const count = text && text.querySelector("a.legend-count");
+				if(count) count.textContent = "(" + counts.total + "/" + counts.available + ")";
+				summaryDepths.forEach(({ depthNode }) => {
+					const config = depthNode.vars("layer");
+					if(config && config.refreshCount) config.refreshCount();
+				});
+			});
+		};
+		const watchCount = (target, event) => {
+			if(target && target.on instanceof Function && target.un instanceof Function) {
+				target.on(event, scheduleSummary);
+				countListeners.push({ target, event });
+			}
+		};
+		const mapLayers = map.getLayers && map.getLayers();
+		watchCount(mapLayers, "add");
+		watchCount(mapLayers, "remove");
+		watchCount(created.layer, "change:visible");
 
 		cleanupLegacyTestingNodes(parent, map, key);
 
 		created.depthItems.forEach(depth => {
+			watchCount(depth.layer, "change:visible");
 			const defaultParamGroup = defaultParamGroupForDepth(depth);
 			defaultParamGroups.set(depth, defaultParamGroup);
 
 			depth.checked = depth === defaultDepth;
 			depth.layer.setVisible(depth.checked);
 			depth.paramGroups.forEach(paramGroup => {
+				watchCount(paramGroup.layer, "change:visible");
 				paramGroup.checked = paramGroup === defaultParamGroup;
 				paramGroup.layer.setVisible(paramGroup.checked);
 			});
@@ -392,14 +513,30 @@ define(function(require) {
 				runtime: true,
 				closeable: false,
 				expandable: true,
-				expanded: true,
-				checked: true,
+				expanded: opts.expanded !== undefined ? opts.expanded : initialChecked && ancestorEnabled,
+				checked: initialChecked,
+				onVisibilityClick: testingVisibilityClick,
+				onLayerChecked: ({ checked }) => {
+					const layers = map.getLayers && map.getLayers();
+					if(!checked && layers && layers.getArray().includes(created.layer)) {
+						summaryDepths.forEach(({ depth, paramGroupNodes }) => selectionMemory.set(depth, {
+							selected: depth.layer.getVisible(),
+							groups: new Set(paramGroupNodes.filter(({ paramGroup }) => paramGroup.layer.getVisible())
+								.map(({ paramGroup }) => paramGroup))
+						}));
+					}
+					scheduleSummary();
+				},
+				dynamicSummaryLegend: true,
 				root: parent ? undefined : { key: "Documenten", name: "Documenten", expanded: true },
 				path: parent ? undefined : documentPathForInfo(layerInfo),
 				document: layerInfo,
 				workspace: {
 					layerType: "testing",
-					documentUris: documentUris
+					documentUris: documentUris,
+					botovaInputUri: opts.botovaInputUri,
+					botovaSignature: opts.botovaSignature,
+					botovaRestored: opts.restored === true
 				}
 			}
 		});
@@ -414,12 +551,15 @@ define(function(require) {
 					layer: depth.layer,
 					source: depth.source,
 					count: depth.features.length,
+					countCurrent: () => renderedTestingCounts(map, created.layer, toetsingNode, summaryDepths, selectionMemory).depths.get(depth) || 0,
 					runtime: true,
 					fixed: true,
 					closeable: false,
 					expandable: true,
 					expanded: depth.checked,
 					checked: depth.checked,
+					onLayerChecked: scheduleSummary,
+					dynamicSummaryLegend: true,
 					document: layerInfo
 				}
 			});
@@ -440,11 +580,20 @@ define(function(require) {
 						fixed: true,
 						closeable: false,
 						checked: paramGroup.checked,
+						onLayerChecked: scheduleSummary,
 						document: layerInfo
 					}
 				})
 			}));
-			paramGroupNodes.forEach(({ paramGroup, node }) => {
+			summaryDepths.push({ depth, depthNode, paramGroupNodes });
+			if(depthNode && depthNode.on instanceof Function) depthNode.on("render", scheduleSummary, true);
+			paramGroupNodes.forEach(({ paramGroup }) => {
+				if(paramGroup.source && paramGroup.source.on) {
+					["changefeature", "addfeature", "removefeature", "clear"].forEach(event =>
+						paramGroup.source.on(event, scheduleSummary));
+				}
+			});
+			if(!opts.restored) paramGroupNodes.forEach(({ paramGroup, node }) => {
 				const checked = paramGroup === defaultParamGroup;
 				const layerConfig = node && node.vars && node.vars("layer");
 				const element = node && node.getNode && node.getNode();
@@ -454,6 +603,18 @@ define(function(require) {
 				paramGroup.layer.setVisible(checked);
 			});
 		});
+		if(toetsingNode && toetsingNode.on instanceof Function) toetsingNode.on("render", scheduleSummary, true);
+		if(toetsingNode && toetsingNode.on instanceof Function) toetsingNode.on("destroy", () => {
+			summaryDisposed = true;
+			countListeners.forEach(({ target, event }) => target.un(event, scheduleSummary));
+			summaryDepths.forEach(({ paramGroupNodes }) => paramGroupNodes.forEach(({ paramGroup }) => {
+				if(paramGroup.source && paramGroup.source.un) {
+					["changefeature", "addfeature", "removefeature", "clear"].forEach(event =>
+						paramGroup.source.un(event, scheduleSummary));
+				}
+			}));
+		});
+		scheduleSummary();
 
 		return created.rootFeatures.length;
 	};
@@ -468,6 +629,9 @@ define(function(require) {
 		testingFeaturesForItems,
 		createDepthItemsForItems,
 		createLayerForItems,
+		testingVisibilityClick,
+		worstTestingAssessment,
+		updateTestingLegendSummaries,
 		addToMap
 	};
 });

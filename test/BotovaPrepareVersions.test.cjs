@@ -39,6 +39,8 @@ const document = (version, members, dataflow = "") =>
         ${members}
     </imsikb0101:FeatureCollectionIMSIKB0101>`;
 const dataflow = `<imsikb0101:dataflow>urn:imsikb0101:DatastroomType:id:7</imsikb0101:dataflow>`;
+assert.throws(() => run(document("14.9.0", "")), error =>
+    error.message === "Dit document bevat geen analysemonsters voor de BoToVa-toetsing.");
 
 const legacyAnalysis = analysis.replace(
     '<om:result xsi:type="immetingen:AnalyticResultType">',

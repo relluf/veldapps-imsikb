@@ -7,6 +7,9 @@ const vm = require("vm");
 
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "src/vcl-comps/Tabs$/Document.sikb.js"), "utf8");
+const validationCss = fs.readFileSync(path.join(root, "src/vcl-comps/Tabs$/Document.sikb.css.js"), "utf8");
+assert.match(validationCss, /sikb-validation-data \.\{ListRow\}\.selected\.selected\.selected \.Column-message-content\": \"color:white;/);
+assert.match(validationCss, /sikb-validation-data \.\{ListRow\}\.selected\.selected\.selected \.Column-message-content \*\": \"color:inherit;/);
 let DocumentModel;
 vm.runInNewContext(fs.readFileSync(path.join(root, "src/DocumentModel.js"), "utf8"), {
     WeakSet: WeakSet,
@@ -196,7 +199,7 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
 assert.match(renderMessage("Warning · Controle: " + guid.filter),
     new RegExp("data-search='" + guid.filter + "'"), "the GUID link remains clickable");
 
-{
+async function testValidationData() {
     const start = source.indexOf("function enhanceSikbValidationData(");
     const end = source.indexOf("function sikbValidationMessageText(", start);
     const messagePrototype = vm.runInNewContext(fs.readFileSync(path.resolve(__dirname,
@@ -214,10 +217,12 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
         }
     };
     const enhance = new Function("sikbSummaryLocalName", "textOf", "document", "MessageColumn",
+        "sikbValidationMessageHtml", "installSikbValidationSourceLinks",
         source.slice(start, end) + "; return enhanceSikbValidationData;")(
         name => String(name).split(":").pop().toLowerCase(),
         value => value && typeof value === "object" ? String(value["#text"] || "") : String(value || ""),
-        { createElement() { return {}; } }, MessageColumn
+        { createElement() { return {}; } }, MessageColumn, renderMessage,
+        (root, container) => { container.linksInstalled = (container.linksInstalled || 0) + 1; }
     );
     let columnInitCalls = 0;
     let renderCalls = 0;
@@ -227,13 +232,29 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
         columnInitCalls++;
     } };
     const columns = [];
-    const column = attribute => ({
-        getAttribute() { return attribute; },
-        getIndex() { return columns.indexOf(this); },
-        setIndex(index) {
-            columns.splice(columns.indexOf(this), 1);
-            columns.splice(index, 0, this);
+    const column = (attribute, collection = columns) => ({
+        state: {},
+        vars(name, value) {
+            const key = Array.isArray(name) ? name[0] : name;
+            if(arguments.length === 2) this.state[key] = value;
+            return this.state[key];
         },
+        chain(name, handler) {
+            assert.strictEqual(name, "onRenderCell");
+            const inherited = this.renderer;
+            this.renderer = (...args) => {
+                this.inherited = passed => inherited.apply(this, passed);
+                return handler.apply(this, args);
+            };
+        },
+        getAttribute() { return attribute; },
+        getIndex() { return collection.indexOf(this); },
+        setIndex(index) {
+            collection.splice(collection.indexOf(this), 1);
+            collection.splice(index, 0, this);
+        },
+        getClassNameCells() { return this.cellClasses || "existing-class"; },
+        setClassNameCells(value) { this.cellClasses = value; },
         setRowHeight(value) { this.height = value; },
         setOnRenderCell(value) { this.renderer = value; },
         setAutoWidth(value) { this.auto = value; },
@@ -242,6 +263,8 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
     });
     columns.push(column("a:GroupName"), column("a:Message"), column("a:MessageType"));
     const list = {
+        getOwner() { return container; },
+        addClass(name) { assert.strictEqual(name, "sikb-validation-data"); },
         vars(name, value) {
             if(arguments.length === 2) vars[name] = value;
             return vars[Array.isArray(name) ? name[0] : name];
@@ -254,6 +277,20 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
         inherited() { inheritedCalls++; return "default"; },
         render_() { renderCalls++; }
     };
+    const containerState = {};
+    const container = {
+        vars(name, value) {
+            const key = Array.isArray(name) ? name[0] : name;
+            if(arguments.length === 2) containerState[key] = value;
+            return containerState[key];
+        },
+        override(name, handler) {
+            assert.strictEqual(name, "insertComponent");
+            this[name] = handler;
+        },
+        inherited() {},
+        qsa() { return [list]; }
+    };
     const root = {
         vars() { return { type: "sikb/validatieresultaat/1.0" }; },
         qs() { return { qs() { return list; } }; }
@@ -264,17 +301,24 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
     assert.strictEqual(renderCalls, 1, "repeated activation is idempotent");
     const messageColumn = columns.find(column => column.getAttribute() === "a:Message");
     assert.strictEqual(messageColumn.width, 720);
+    assert.strictEqual(messageColumn.cellClasses, "existing-class details",
+        "an explicitly sized Message bypasses Alphaview's generic max-width without dropping classes");
     assert.strictEqual(messageColumn.height, 69, "the Message column requests three 23px rows");
     assert.strictEqual(messageColumn.auto, false, "content must wrap within the wider column");
     const messageCell = {
         ownerDocument: { createElement() { return { style: {} }; } },
-        appendChild(node) { this.content = node; }
+        appendChild(node) { this.content = node; },
+        querySelector() { return this.content; }
     };
-    const fullMessage = "<melding> ".repeat(200) + "Einde";
+    const fullMessage = "<melding> ".repeat(200) + "Einde _" + guid.layer + " (regel 681, positie 7)";
     assert.strictEqual(messageColumn.renderer(messageCell, fullMessage.slice(0, 1024),
         messageColumn, 0, null, { "#text": fullMessage }), false);
     assert.strictEqual(messageCell.content.textContent, fullMessage,
         "scrolling must retain the original text beyond the generic 1024-character limit");
+    assert.strictEqual(messageCell.content.innerHTML, renderMessage(fullMessage),
+        "Data and Weergave share safe formatting, GUID and source-position links, without truncation");
+    assert(!messageCell.content.innerHTML.includes("<melding>"), "message HTML stays escaped");
+    assert.strictEqual(container.linksInstalled, 1, "Data installs its own delegated source handler once");
     assert.strictEqual(messageCell.content.className, "Column-message-content");
     assert.strictEqual(messageCell.content.tabIndex, 0, "the scrollable text is keyboard accessible");
     const cell = { appendChild(node) { this.pill = node; } };
@@ -299,7 +343,30 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
     assert.strictEqual(rebuiltMessage.width, 720, "rebuilt Message columns also wrap at 720px");
     assert.strictEqual(rebuiltMessage.auto, false);
     assert.strictEqual(rebuiltMessage.height, 69);
-    assert.strictEqual(rebuiltMessage.renderer, messageColumn.renderer);
+    assert.strictEqual(rebuiltMessage.cellClasses, "existing-class details");
+    assert.strictEqual(typeof rebuiltMessage.renderer, "function");
+    vars["autoColumns.onColumnInit"].call(list, rebuiltMessage);
+    assert.strictEqual(rebuiltMessage.state["sikb.validation.messageEnhanced"], true);
+    const freshVars = {};
+    const freshColumns = [];
+    freshColumns.push(column("Message", freshColumns), column("MessageType", freshColumns));
+    const freshList = Object.assign({}, list, {
+        _owner: container,
+        onColumnRenderCell: undefined,
+        vars(name, value) {
+            const key = Array.isArray(name) ? name[0] : name;
+            if(arguments.length === 2) freshVars[key] = value;
+            // Real VCL vars fall back to the owner: its marker must not hide a new list.
+            return freshVars[key] === undefined ? container.vars(name) : freshVars[key];
+        },
+        getColumns() { return freshColumns; }
+    });
+    container.insertComponent(freshList);
+    await Promise.resolve();
+    assert.strictEqual(freshColumns[0].getAttribute(), "MessageType");
+    assert.strictEqual(typeof freshColumns[1].renderer, "function",
+        "drilling into Messages configures the new list too");
+    assert.strictEqual(container.linksInstalled, 1, "new lists reuse the container click handler");
     let ready;
     enhance({
         vars: root.vars,
@@ -309,11 +376,139 @@ assert.match(renderMessage("Warning · Controle: " + guid.filter),
         } }; }
     });
     assert.strictEqual(typeof ready, "function", "support deferred Alphaview loading");
-    ready({ qs() { return list; } });
-    assert.strictEqual(renderCalls, 1);
+    ready(container);
+    assert.strictEqual(renderCalls, 2);
     enhance({ vars() { return { type: "sikb/14.9.0" }; }, qs() {
         throw Error("ordinary SIKB data must keep its existing presentation");
     } });
 }
 
-console.log("SIKB validation navigation tests passed");
+async function testNestedValidationSource() {
+    const helperStart = source.indexOf("function documentRootForNode(");
+    const helperEnd = source.indexOf("function parsedSikbDocumentsFor(", helperStart);
+    const start = source.indexOf("async function nestedSikbValidationSource(");
+    const end = source.indexOf("function installSikbValidationSourceLinks(", start);
+    assert(helperStart !== -1 && helperEnd > helperStart && start !== -1 && end > start);
+    const calls = [];
+    const open = new Function("nodeForComponent", "isSikbResult", "documentMapInfoFor",
+        "isSikbTestingResult", "focusSikbProfileSource", "window",
+        source.slice(helperStart, helperEnd) + source.slice(start, end) +
+        "; return openSikbValidationSource;")(
+        root => root.node,
+        result => !!result && String(result.type).startsWith("sikb/"),
+        () => ({}), result => result.type === "sikb/toetsingsresultaat",
+        (form, guid) => calls.push(["profile", form, guid]),
+        { setTimeout(callback) { callback(); } }
+    );
+    const values = object => ({ vars(name) {
+        return object[Array.isArray(name) ? name[0] : name];
+    } });
+    const editor = {
+        find(value, options) { calls.push(["find", value, options.regExp]); },
+        execCommand(value) { calls.push(["command", value]); },
+        gotoLine(line, column) { calls.push(["line", line, column]); },
+        focus() { calls.push(["focus"]); }
+    };
+    const ace = { show() { calls.push(["show"]); }, getEditor() { return editor; } };
+    const toggle = { getState() { return false; }, execute() { calls.push(["toggle"]); } };
+    const formValues = {};
+    const form = {
+        vars(name, value) {
+            const key = Array.isArray(name) ? name[0] : name;
+            if(arguments.length === 2) formValues[key] = value;
+            return formValues[key];
+        },
+        qs(selector) { return selector === "#ace" ? ace : toggle; }
+    };
+    let loaded = 0;
+    let parse;
+    formValues["parser-document-ready"] = new Promise(resolve => { parse = resolve; });
+    const control = {
+        _form: null,
+        forceLoad() { loaded++; this._form = form; },
+        getForm() { return this._form; }
+    };
+    const folder = Object.assign(values({}), {
+        setExpanded(value) { calls.push(["expand", value]); },
+        getParent() { return null; }
+    });
+    const parent = Object.assign(values({ control }), {
+        _parent: folder,
+        getParent() { return folder; },
+        makeVisible() { calls.push(["visible"]); },
+        getTree() { return { setSelection(nodes) { calls.push(["select", nodes[0]]); } }; }
+    });
+    const testing = Object.assign(values({ control: { _form: values({
+        "parser-document-result": { type: "sikb/toetsingsresultaat" }
+    }) } }), { getParent() { return parent; } });
+    const log = Object.assign(values({ control: { _form: values({
+        "parser-document-result": { type: "sikb/log-toetsingsresultaat" }
+    }) } }), { getParent() { return testing; } });
+    const wrapper = Object.assign(values({ control: { _form: values({
+        "parser-document-result": { type: "sikb/validatieresultaat/1.0" }
+    }) } }), { getParent() { return log; } });
+    const root = Object.assign(values({}), {
+        node: { getParent() { return wrapper; } },
+        print() { throw Error("unexpected source error"); },
+        app() { throw Error("must not search unrelated open documents"); }
+    });
+    const pending = open(root, 0, 0, guid.analysis);
+    // Traverse the intermediate validation/log nodes and start loading the original.
+    for(let attempt = 0; !loaded && attempt < 10; attempt++) await Promise.resolve();
+    assert.strictEqual(loaded, 1, "an unopened containing document is loaded on demand");
+    assert.deepStrictEqual(calls, [], "selection and Ace navigation wait for parsing");
+    formValues["parser-document-result"] = { type: "sikb/14.9.0" };
+    parse();
+    assert.strictEqual(await pending, true);
+    assert(calls.some(call => call[0] === "select" && call[1] === parent),
+        "the original SIKB document is selected instead of its nested validation/log files");
+    assert(calls.some(call => call[0] === "find" && call[1] === guid.analysis));
+    assert(calls.some(call => call[0] === "profile" && call[1] === form && call[2] === guid.analysis),
+        "imported validation links also focus the related source profile");
+
+    calls.length = 0;
+    assert.strictEqual(await open(root, 681, 7, null), true);
+    assert(calls.some(call => call[0] === "line" && call[1] === 681 && call[2] === 6),
+        "nested source-position links use the same line/column navigation");
+    assert.strictEqual(loaded, 1, "the already parsed parent is reused");
+
+    calls.length = 0;
+    const explicit = Object.assign(values({ "sikb.validation.sourceForm": form }), {
+        node: { getParent() { throw Error("explicit source binding takes precedence"); } }
+    });
+    assert.strictEqual(open(explicit, 9, 3, null), true);
+    assert(calls.some(call => call[0] === "line" && call[1] === 9 && call[2] === 2));
+
+    calls.length = 0;
+    const embedded = Object.assign(values({ "document.validationSource": { node: parent, form } }), {
+        node: { getParent() { throw Error("embedded source binding takes precedence"); } }
+    });
+    assert.strictEqual(open(embedded, 27, 4, null), true);
+    assert(calls.some(call => call[0] === "select" && call[1] === parent));
+    assert(calls.some(call => call[0] === "line" && call[1] === 27 && call[2] === 3),
+        "links in an embedded result navigate to that result's original document");
+
+    calls.length = 0;
+    const unrelated = Object.assign(values({ control: { _form: values({
+        "parser-document-result": { type: "xml" }
+    }) } }), { getParent() { return folder; } });
+    root.node = { getParent() { return unrelated; } };
+    assert.strictEqual(await open(root, 0, 0, guid.analysis), false,
+        "a standalone result has no inferred source outside its own ancestor chain");
+    assert.deepStrictEqual(calls, []);
+
+    const errors = [];
+    root.node = { getParent() { return Object.assign(values({ control: {
+        forceLoad() { return Promise.reject(Error("load failed")); }
+    } }), { getParent() { return null; } }); } };
+    root.print = (message, error) => errors.push(error.message);
+    root.app = () => ({ toast(options) { errors.push(options.content); } });
+    assert.strictEqual(await open(root, 0, 0, guid.analysis), false);
+    assert.deepStrictEqual(errors, ["load failed", "Het bovenliggende SIKB-document kon niet worden geopend."]);
+}
+
+Promise.all([testValidationData(), testNestedValidationSource()]).then(() =>
+    console.log("SIKB validation navigation tests passed")).catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+});

@@ -154,6 +154,13 @@ define(function(require) {
 						Math.f(js.get("immetingen:value.#text", obj)),
 						js.get("Code", lookup(js.get("immetingen:value.@_uom", obj))));
 				}
+				if(keys[0] === "immetingen:Height") {
+					return js.sf("%s %s %n", 
+						Math.f(js.get("immetingen:value.#text", obj)),
+						js.get("Code", lookup(js.get("immetingen:value.@_uom", obj))),
+						// js.get("Code", lookup(js.get("immetingen:condition", obj))));
+						lookup(js.get("immetingen:condition", obj)));
+				}
 				if(keys[0] === "immetingen:MeasureResult") {
 					var nv = obj['immetingen:numericValue'];
 					return js.sf("%s %s %s", 

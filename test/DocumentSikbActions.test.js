@@ -64,12 +64,16 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	const addToMap = new Function("createLayerForItems", "testingLayerKeyForItems",
 		"testingDocumentUrisForItems", "defaultParamGroupForDepth",
 		"cleanupLegacyTestingNodes", "documentPathForInfo", "testingLegendForFeatures",
+		"testingVisibilityClick", "updateTestingLegendSummaries", "renderedTestingCounts",
 		testingLayerSource.slice(addStart, addEnd) + "; return addToMap;")(
 		() => ({ layer: {}, rootSource: {}, rootFeatures: [{}], depthItems: [depth] }),
-		() => "test-layer", () => [], chooseLayer, () => {}, () => [], () => []
+		() => "test-layer", () => [], chooseLayer, () => {}, () => [], () => [], () => {}, () => {},
+		() => ({ total: 0, depths: new Map() })
 	);
 	const OL = { qs() { return layerNeeded; }, vars() { return {}; } };
 	assert.equal(addToMap(OL, { name: "bron.xml" }, [{}]), 1);
+	assert.equal(nodes.Toetsing.config.workspace.botovaRestored, false,
+		"a user-added layer remains distinguishable from an in-flight restoration");
 	assert.equal(nodes[red.name].input.checked, false);
 	assert.equal(nodes[purple.name].input.checked, true);
 	assert.equal(nodes[red.name].config.checked, false);
@@ -77,6 +81,12 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	assert.equal(visibility[red.name], false);
 	assert.equal(visibility[purple.name], true,
 		"the map action overrides restored layer state with the worst assessment");
+	assert.equal(addToMap(OL, { name: "bron.xml" }, [{}], { restored: true }), 1);
+	assert.equal(nodes.Toetsing.config.workspace.botovaRestored, true);
+	assert.equal(nodes[red.name].input.checked, true);
+	assert.equal(nodes[purple.name].input.checked, false,
+		"restoration preserves saved param-group visibility instead of resetting to the worst result");
+
 }
 
 {
@@ -105,21 +115,29 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	const end = source.indexOf("/* Facet activation and action dispatch */", start);
 	assert(start >= 0 && end > start);
 	const sourceNode = { getParent: () => null };
-	const inputNode = { getParent: () => sourceNode };
+	const inputNode = { getParent: () => sourceNode,
+		vars: key => Array.isArray(key) && key[0] === "resource" ? { uri: "stable-input" } : undefined };
 	const resultNode = { getParent: () => inputNode };
 	const siblingNode = { getParent: () => inputNode };
 	const docs = [
 		{ node: sourceNode, root: { name: "source" }, result: { name: "source" }, info: { name: "source.xml" } },
-		{ node: inputNode, root: { name: "input" }, result: { name: "input" }, info: { name: "BoToVa-heen.xml" } },
+		{ node: inputNode, root: { name: "input" }, result: { name: "input" }, info: { name: "BoToVa-heen.xml", uri: "stable-input" } },
 		{ node: resultNode, root: { name: "result" }, result: { testing: true }, info: { name: "T101.xml" } },
 		{ node: siblingNode, root: { name: "sibling" }, result: { testing: true }, info: { name: "T104.xml" } }
 	];
 	let currentNode = resultNode;
+	let visibleDocs = docs;
+	let inputLoaded = true;
 	let matched;
+	let mapOptions;
+	let signature = "T101";
+	let existingLayer = null, layerCalls = 0;
+    let simulatedParent = null, parentLog = null, groupSignatures = null;
 	const dependencies = {
 		nodeForComponent: () => currentNode,
-		parsedSikbDocumentsFor: () => docs,
-		parsedSikbDocumentForNode: node => docs.find(doc => doc.node === node) || null,
+		parsedSikbDocumentsFor: () => visibleDocs,
+		parsedSikbDocumentForNode: node => !inputLoaded && node === inputNode ? null :
+			docs.find(doc => doc.node === node) || null,
 		parsedSikbDocumentForNodeReady: async node => docs.find(doc => doc.node === node) || null,
 		isSikbTestingResult: result => !!result.testing,
 		nodeContains(parent, node) {
@@ -135,15 +153,23 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 				matched = { testDocs, sourceDocs };
 				return sourceDocs.length ? [{}] : [];
 			},
-			addToMap: () => 1
+			addToMap: (OL, info, items, options) => {
+                layerCalls++; mapOptions = options;
+                if(parentLog) { parentLog.push(options.parent); simulatedParent ||= { getControls: () => [] }; }
+                return 1;
+            }
 		},
 		enrichSikbTestingItemsWithParentDepthGroups: () => ({ enriched: 0 }),
 		prepareSikbTestingAnalysisLabels: () => ({ named: 0 }),
 		splitSikbTestingItemsByParamGroup: items => items,
 		orderSikbTestingItemsByCodeList: items => items,
-		findDocumentLayerNode: () => null,
-		sikbTestingItemGroupsBySignature: items => [{ signature: "T101", name: "T101", items }],
+		findDocumentLayerNode: () => simulatedParent,
+        findSikbLayerNodeByKey: () => existingLayer,
+        botovaChildUri: node => node && node.uri || "",
+		sikbTestingItemGroupsBySignature: items => (groupSignatures || [signature]).map(code =>
+            ({ signature: code, name: code, items })),
 		testingLayerKeyForDocs: () => "test-layer",
+		testingLayerKeyForInput: (root, key) => key,
 		renameSikbTestingLayerNode: () => {},
 		yieldSikbPreviewPaint: () => Promise.resolve()
 	};
@@ -155,18 +181,120 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 		{ count: 1, info: docs[0].info });
 	assert.deepEqual(matched.testDocs, docs.slice(2), "both result nodes remain available for mapping");
 	assert.deepEqual(matched.sourceDocs, [docs[0]], "nested result nodes use the original XML geometry source");
+	inputLoaded = false;
+	visibleDocs = docs.filter(doc => doc.node !== inputNode);
+	await add(OL, action, docs[2].result, docs[2].info);
+	assert.equal(mapOptions.botovaInputUri, "stable-input",
+		"a mapped result keeps its input identity when BoToVa-heen.xml has no loaded form");
+	inputLoaded = true;
+	visibleDocs = docs;
 	currentNode = inputNode;
 	assert.deepEqual(await add(OL, action, docs[1].result, docs[1].info),
 		{ count: 1, info: docs[0].info });
 	assert.deepEqual(matched.sourceDocs, [docs[0]], "the BoToVa-heen node also uses its original source");
+	assert.equal(mapOptions.botovaInputUri, "stable-input", "mapped results identify their durable prepared input");
+	assert.equal(mapOptions.botovaSignature, "T101");
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info,
+		{ restored: true, botovaMapSignatures: ["T104"] })).count, 0,
+		"restoration does not map a test that was never on the map");
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info,
+		{ restored: true, botovaMapSignatures: ["T101"] })).count, 1);
+	assert.equal(mapOptions.restored, true);
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info, { botovaMapToets: "104" })).count, 0,
+		"a single test button does not map unrelated signatures");
+	signature = "T101+T104";
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info, { botovaMapToets: "104" })).count, 1,
+		"a test button includes combined signatures containing its code");
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info, { botovaMapToets: "101" })).count, 1);
+	signature = "T101";
+	visibleDocs = docs.slice(0, 2);
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info, {
+		restored: true, sourceDocument: docs[0], testingDocuments: docs.slice(2),
+		botovaMapSignatures: ["T101"]
+	})).count, 1, "restoration maps result forms even when the app query does not find their roots");
+	assert.deepEqual(matched.testDocs, docs.slice(2), "all explicitly loaded results are matched");
+	visibleDocs = docs;
+
+    currentNode = inputNode;
+    docs[2].info.uri = "result-a.xml";
+    dependencies.SikbTestingLayers.matchTestingItems = (testDocs, sourceDocs) => {
+        matched = { testDocs, sourceDocs };
+        return testDocs.map(document => ({ testingEntry: { document } }));
+    };
+    const existingConfig = { count: 1, checked: true, workspace: { documentUris: ["result-a.xml"] } };
+    existingLayer = { vars: key => key === "layer" ? existingConfig : null, isExpanded: () => false };
+    const beforeReuse = layerCalls;
+    await add(OL, action, docs[1].result, docs[1].info, {
+        sourceDocument: docs[0], inputNode, testingDocuments: [docs[2]], exactTestingDocuments: true
+    });
+    assert.equal(layerCalls, beforeReuse, "an existing layer for the same result resource is reused");
+    visibleDocs = docs.slice(0, 3);
+    await add(OL, action, docs[1].result, docs[1].info, { sourceDocument: docs[0] });
+    assert.equal(layerCalls, beforeReuse, "the individual result action also preserves an existing selection");
+    visibleDocs = docs;
+    let destroyed = 0;
+    existingLayer.destroy = () => { destroyed++; };
+    docs[3].info.uri = "result-b.xml";
+    await add(OL, action, docs[1].result, docs[1].info, {
+        sourceDocument: docs[0], inputNode, testingDocuments: docs.slice(2), exactTestingDocuments: true
+    });
+    assert.equal(destroyed, 1, "an existing signature is replaced when a new result joins it");
+    assert.equal(layerCalls, beforeReuse + 1, "the replacement contains the combined results once");
+    assert.equal(mapOptions.expanded, false, "a replacement preserves the user's collapsed state");
+    existingLayer = null;
+    parentLog = [];
+    groupSignatures = ["T101", "T104"];
+    await add(OL, action, docs[1].result, docs[1].info, { sourceDocument: docs[0] });
+    assert.equal(parentLog[0], null, "the first testing layer may create the source document group");
+    assert.equal(parentLog[1], simulatedParent, "the next signature reuses the newly created document group");
+    parentLog = null; groupSignatures = null; simulatedParent = null;
+    dependencies.SikbTestingLayers.matchTestingItems = testDocs =>
+        [{ testingEntry: { document: testDocs[0] } }];
+    const partial = await add(OL, action, docs[1].result, docs[1].info, {
+        sourceDocument: docs[0], inputNode, testingDocuments: docs.slice(2), exactTestingDocuments: true
+    });
+    assert.deepEqual(partial.unmatchedDocuments, [docs[3]],
+        "a result without matching geometry is reported even if a sibling did map");
+    dependencies.SikbTestingLayers.matchTestingItems = (testDocs, sourceDocs) => {
+        matched = { testDocs, sourceDocs };
+        return sourceDocs.length ? [{}] : [];
+    };
+
 	currentNode = resultNode;
 	const withoutSource = docs.shift();
 	assert.equal((await add(OL, action, docs[1].result, docs[1].info)).count, 0,
 		"a loaded BoToVa input is never substituted for the original geometry source");
 	assert.deepEqual(matched.sourceDocs, [],
 		"nested testing results cannot fall back to unrelated open documents");
+
+	assert.equal((await add(OL, action, docs[1].result, docs[1].info, {
+		sourceDocument: withoutSource, restored: true, botovaMapSignatures: ["T101"]
+	})).count, 1, "a re-dropped source can restore layers before its document form is loaded");
 	docs.unshift(withoutSource);
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+{
+	const start = source.indexOf("async function restoreSikbBotovaMap(");
+	const end = source.indexOf('[["Tabs<Document.xml>"]', start);
+	assert(start >= 0 && end > start);
+	const sourceDocument = { info: { uri: "source" } };
+	let options;
+	const restore = new Function("showSikbOnMap", source.slice(start, end) +
+		"; return restoreSikbBotovaMap;")((action, mode, opts) => {
+		assert.equal(mode, "testing");
+		options = opts;
+		return 17;
+	});
+	const pending = restore({ down: () => ({}) }, ["T12"], sourceDocument);
+	assert(options, "replay delegates immediately to the result-aware map action");
+	pending.then(count => {
+		assert.equal(count, 17);
+		assert.equal(options.testingDocuments, undefined,
+			"replay does not preload result, log or error children outside the map action");
+		assert.deepEqual(options.botovaMapSignatures, ["T12"]);
+		assert.equal(options.sourceDocument, sourceDocument);
+	}).catch(error => { console.error(error); process.exitCode = 1; });
+}
 
 {
 	const start = source.indexOf("async function parsedSikbDocumentForNodeReady(");
@@ -174,18 +302,48 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	assert(start >= 0 && end > start);
 	let parsed = null;
 	let loaded = 0;
+	let loadingScope;
 	const form = { vars(name) { return name === "parser-document-ready" ? Promise.resolve() : null; } };
 	const control = {
-		forceLoad() { loaded++; parsed = { result: { source: true } }; },
+		vars(key, value) { if(key === "document.loading.scope") loadingScope = value; },
+		forceLoad() {
+			assert.equal(loadingScope, "local", "background map preparation marks the container before forcing its form");
+			loaded++; parsed = { result: { source: true } };
+		},
 		getForm() { return form; }
 	};
 	const node = { vars() { return control; } };
 	const ready = new Function("parsedSikbDocumentForNode", source.slice(start, end) +
 		"; return parsedSikbDocumentForNodeReady;")(() => parsed);
-	ready(node).then(doc => {
+	ready(node, { loadingScope: "local" }).then(doc => {
 		assert.equal(loaded, 1, "the original SIKB form loads before matching geometries");
 		assert.equal(doc, parsed);
 	}).catch(error => { console.error(error); process.exitCode = 1; });
+}
+
+{
+	const start = source.indexOf("async function parsedSikbDocumentForNodeReady(");
+	const end = source.indexOf("function parsedSikbDocumentsFor(", start);
+	let parsed = null;
+	let parserReady;
+	let resolveParser;
+	const form = { vars(name) { return name === "parser-document-ready" ? parserReady : null; } };
+	const control = { forceLoad() {}, getForm() { return form; } };
+	const node = { vars() { return control; } };
+	const ready = new Function("parsedSikbDocumentForNode", source.slice(start, end) +
+		"; return parsedSikbDocumentForNodeReady;")(() => parsed);
+	let completed = false;
+	const pending = ready(node).then(doc => { completed = true; return doc; });
+	setTimeout(() => {
+		parserReady = new Promise(resolve => { resolveParser = resolve; });
+	}, 5);
+	setTimeout(() => {
+		assert.equal(completed, false, "an instantiated form does not mean its parser is ready");
+		parsed = { result: { testing: true } };
+		resolveParser();
+	}, 60);
+	pending.then(doc => assert.equal(doc, parsed, "the delayed result is available before mapping"))
+		.catch(error => { console.error(error); process.exitCode = 1; });
 }
 
 {
@@ -196,6 +354,9 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	let added = 0;
 	let navigation = 0;
 	let navigationKeys;
+	let captures = 0;
+	const toasts = [];
+	let displayName = "Toetsingsresultaat-T130.xml";
 	const OL = {
 		vars() { return {}; },
 		ud() { return { execute(options) { navigation++; navigationKeys = options.keys; } }; }
@@ -204,24 +365,34 @@ const testingLayerSource = fs.readFileSync(path.resolve(__dirname,
 	const action = {
 		vars() { return { testing: true }; },
 		ud() { return menubar; },
-		app() { return { toast() {} }; }
+		app() { return { toast(options) { toasts.push(options.content); } }; }
 	};
 	const dependencies = {
 		yieldSikbPreviewPaint: async () => {}, sikbModelOfResult: () => {},
+        isSikbTestingResult: result => !!result.testing,
 		isAltEvent: () => false, activateSikbMapSection: () => { activated++; },
-		documentMapInfoFor: () => ({ name: "source.xml" }),
+		documentMapInfoFor: () => ({ name: displayName }),
 		addSikbTestingLayersToMap: async () => { added++; return { count: 1, info: { name: "source.xml" } }; },
 		sikbMapLayerKeysForMode: info => [info.name],
-		documentUriFor: () => "source.xml", js: { sf: () => "Klaar" }
+		MapState: { scheduleCapture() { captures++; } },
+		documentUriFor: () => "/Toetsingsresultaat-T130-run.xml",
+		js: { sf: (template, value) => template.replace("%H", value) }
 	};
 	const show = new Function(...Object.keys(dependencies), source.slice(start, end) +
 		"; return showSikbOnMap;")(...Object.values(dependencies));
-	show(action, "testing").then(() => {
+	show(action, "testing").then(async () => {
 		assert.equal(activated, 1, "the context action opens the map section");
 		assert.equal(added, 1, "the context action adds the testing layer after opening the map");
 		assert.equal(navigation, 1, "the map focuses the newly added layer");
+		assert.equal(captures, 1, "mapping explicitly schedules saving the mapped-test association");
 		assert.deepEqual(navigationKeys, ["source.xml"],
 			"map navigation targets the source-owned testing layer");
+		assert.equal(toasts.at(-1), "<b>Klaar</b><br>Toetsingsresultaat-T130.xml geladen",
+			"the completion toast shows the result filename rather than its internal URI");
+		displayName = "";
+		await show(action, "testing");
+		assert.equal(toasts.at(-1), "<b>Klaar</b><br>Toetsingsresultaat-T130-run.xml geladen",
+			"a URI fallback also omits the internal leading slash");
 	}).catch(error => { console.error(error); process.exitCode = 1; });
 }
 
@@ -255,12 +426,19 @@ assert.match(source,
 	const layer = name => ({
 		collectObjects(result) { return result.present.indexOf(name) === -1 ? [] : [{}]; }
 	});
-	const helpers = new Function("collectLegacySikbObjects", "sikbModelOfResult",
+	const nodeValues = { resource: { uri: "result.xml" } };
+	const documentNode = { vars(key, value) {
+		if(arguments.length > 1) nodeValues[key] = value;
+		return nodeValues[key];
+	} };
+	const helpers = new Function("collectLegacySikbObjects", "sikbModelOfResult", "nodeForComponent", "rememberSikbTestingNode",
 		"SikbProjectLayer", "SikbBoreholeLayer", "SikbSoilLocationLayer", "SikbTrenchLayer",
 		"isSikbTestingResult", source.slice(start, end) +
 		"; return { visibility: sikbMapMenuVisibility, sync: syncSikbMapMenu };")(
 		xml => xml.legacy,
 		result => ({ collectType() { return result.present.indexOf("sample") === -1 ? [] : [{}]; } }),
+		() => documentNode,
+		(node, testing) => node.vars("sikb.map.testingResult", { testing }),
 		layer("project"), layer("borehole"), layer("soillocation"), layer("trench"),
 		result => result.testing === true
 	);
@@ -282,6 +460,8 @@ assert.match(source,
 	}, "modern SIKB map choices should follow feature types actually present in the parsed source");
 	assert.equal(controls["#show-sikb-document-on-map-seperator"].visible, true);
 	assert.equal(controls["#show-sikb-testing-on-map-seperator"].visible, true);
+	assert.equal(nodeValues["sikb.map.testingResult"].testing, true,
+		"ordinary facet activation publishes its existing result classification on the node");
 	const legacy = helpers.sync(action, { present: [], testing: false }, {
 		isValidationResult: false,
 		isLegacySikb: true,
@@ -294,6 +474,7 @@ assert.match(source,
 	assert.equal(legacy.meetpunt, true);
 	assert.equal(legacy.testing, false,
 		"Toetsing should be hidden when the document has no testing conclusions");
+	assert.equal(nodeValues["sikb.map.testingResult"].testing, false);
 	assert.equal(controls["#show-sikb-testing-on-map-seperator"].visible, false,
 		"the Toetsing separator should follow the Toetsing action visibility");
 }
@@ -367,6 +548,13 @@ assert.match(source,
 		}
 	};
 	install(root, { getNode() { return node; } });
+	const previewClick = click;
+	install(root, { getNode() { return node; } });
+	assert.strictEqual(click, previewClick, "the same DOM node is only wired once");
+	const dataNode = { addEventListener(name, handler) { assert.equal(name, "click"); click = handler; } };
+	install(root, { getNode() { return dataNode; } });
+	assert.notStrictEqual(click, previewClick, "Data and Weergave both get working source links");
+	click({ target: dataNode, preventDefault() { throw Error("plain cells must retain normal selection"); } });
 	const target = {
 		classList: { contains(name) { return name === "sikb-validation-source-link"; } },
 		getAttribute(name) {
@@ -375,8 +563,8 @@ assert.match(source,
 		}
 	};
 	let prevented = 0;
-	click({ target, preventDefault() { prevented++; } });
-	click({ target, preventDefault() { prevented++; } });
+	click({ target, preventDefault() { prevented++; }, stopPropagation() {} });
+	click({ target, preventDefault() { prevented++; }, stopPropagation() {} });
 	assert.equal(prevented, 2);
 	assert.equal(opened.length, 2, "both links should still navigate to the source");
 	assert.equal(toasts.length, 2, "validation messages should stack as separate toasts");

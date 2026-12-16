@@ -1,12 +1,14 @@
-"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/Onderzoek/MapState, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/js/nameOf/methods, blocks/Factory!blocks/prototypes/Column.message, vcl/Component, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select, vcl/ui/Node";
+"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/Onderzoek/MapState, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/lookup, veldapps-imsikb/js/nameOf/methods, blocks/Factory!blocks/prototypes/Column.message, vcl/Component, pouch/Component.storageDB, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select, vcl/ui/Node, vcl/ui/Button";
 
 require("veldapps-ol/proj/RD");
 require("veldapps-imsikb/js/nameOf/methods");
+require("pouch/Component.storageDB");
 
 const ol = require("ol");
 const Component = require("vcl/Component");
 const MessageColumn = require("blocks/Factory!blocks/prototypes/Column.message");
 const Node = require("vcl/ui/Node");
+const Button = require("vcl/ui/Button");
 const Xml = require("veldapps-xml/index");
 const Parser = require("bxv/Parser");
 
@@ -16,6 +18,7 @@ const MapState = require("veldoffice/Onderzoek/MapState");
 
 const SikbCss = require("veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css");
 const SikbCore = require("veldapps-imsikb/core");
+const SikbLookup = require("veldapps-imsikb/lookup");
 const SikbFilter = require("veldapps-imsikb/filter");
 const SikbBknTemplate = require("veldapps-imsikb/export/BknTemplate");
 const SikbGeoJSON = require("veldapps-imsikb/export/GeoJSON");
@@ -46,6 +49,155 @@ const textOf = SikbCommon.textOf;
 const BotovaTesting = require("veldapps-imsikb/botova/Testing");
 const BotovaRequestXml = require("veldapps-imsikb/botova/prepare-request-xml");
 const BotovaTemporaryDocument = require("veldapps-imsikb/botova/temporary-document");
+const BotovaMapSelection = (() => {
+    function inputUri(node) {
+        const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
+            node && node.getVar instanceof Function && node.getVar("resource");
+        return resource && resource.uri;
+    }
+    function formOf(node) {
+        const control = node && node.getVar instanceof Function && node.getVar("control");
+        return control && control.getForm instanceof Function && control.getForm();
+    }
+    function context(node) {
+        const source = node && node.getParent instanceof Function && node.getParent();
+        const forms = [formOf(node), formOf(source)].filter(Boolean);
+        for(const form of forms) {
+            const workspace = form.vars instanceof Function && form.vars(["mapWorkspace"]);
+            const menubar = form.ud instanceof Function && form.ud("#menubar") ||
+                form.qs instanceof Function && form.qs("#menubar");
+            const ol = workspace && workspace.map || menubar && menubar.udr instanceof Function &&
+                menubar.udr("OpenLayers<Onderzoek>:root");
+            const map = ol && ol.vars instanceof Function && ol.vars("map");
+            if(map) return { ol: ol, map: map, uri: inputUri(node) };
+        }
+        return null;
+    }
+    function walk(node, visit) {
+        if(!node) return;
+        visit(node);
+        const children = node.getControls instanceof Function ? node.getControls() : [];
+        (children || []).slice().forEach(child => walk(child, visit));
+    }
+    function collectionLayers(collection, visit, visible) {
+        const layers = collection && collection.getArray instanceof Function ? collection.getArray() : [];
+        (layers || []).slice().forEach(layer => {
+            const shown = visible && (!(layer.getVisible instanceof Function) || layer.getVisible());
+            visit(layer, shown);
+            if(layer.getLayers instanceof Function) collectionLayers(layer.getLayers(), visit, shown);
+        });
+    }
+    function entries(ctx, code) {
+        if(!ctx || !ctx.map || !ctx.ol || !ctx.uri) return [];
+        const wanted = "T" + String(code || "").replace(/^T/i, "").toUpperCase();
+        const layers = new Map();
+        collectionLayers(ctx.map.getLayers && ctx.map.getLayers(), (layer, shown) => layers.set(layer, shown), true);
+        const found = [], visited = new Set();
+        ["#root-features", "#root-layers"].forEach(selector => {
+            const root = ctx.ol.udown instanceof Function && ctx.ol.udown(selector);
+            walk(root, node => {
+                if(visited.has(node)) return;
+                visited.add(node);
+                const config = node.vars instanceof Function && node.vars("layer");
+                const workspace = config && config.workspace;
+                const layer = node.vars instanceof Function && node.vars("ol");
+                const signature = workspace && String(workspace.botovaSignature || "").toUpperCase();
+                if(workspace && workspace.botovaInputUri === ctx.uri && layers.has(layer) &&
+                    signature.split("+").includes(wanted)) {
+                    found.push({ node: node, layer: layer, config: config,
+                        signature: signature, visible: layers.get(layer) });
+                }
+            });
+        });
+        return found;
+    }
+    function removeLayer(collection, target) {
+        if(!collection || !target || !(collection.getArray instanceof Function)) return;
+        collection.getArray().slice().forEach(layer => {
+            if(layer === target) collection.remove(layer);
+            else if(layer && layer.getLayers instanceof Function) removeLayer(layer.getLayers(), target);
+        });
+    }
+    function remove(ctx, selected) {
+        const collection = ctx.map.getLayers();
+        selected.forEach(entry => {
+            const nodes = [];
+            walk(entry.node, node => nodes.push(node));
+            nodes.reverse().forEach(node => {
+                const layer = node.vars instanceof Function && node.vars("ol");
+                removeLayer(collection, layer);
+            });
+            const key = entry.config.persistKey || entry.config.key;
+            if(key && ctx.map.unset instanceof Function) ctx.map.unset(key);
+            else if(key && ctx.map.set instanceof Function) ctx.map.set(key, null);
+            entry.node.destroy();
+        });
+    }
+    function forget(state, uri, signatures) {
+        const opened = state && state.documents && state.documents.opened || [];
+        const canonical = signature => String(signature).toUpperCase().split("+").sort().join("+");
+        const removed = new Set(signatures.map(canonical));
+        opened.filter(entry => entry && entry.uri === uri && Array.isArray(entry.botovaMapSignatures))
+            .forEach(entry => {
+                entry.botovaMapSignatures = entry.botovaMapSignatures.filter(signature => !removed.has(canonical(signature)));
+            });
+    }
+    function watch(ctx, callback) {
+        let subscriptions = [], timer = null, disposed = false;
+        function detach() {
+            subscriptions.forEach(({ target, event, handler }) => {
+                if(target.un instanceof Function) target.un(event, handler);
+            });
+            subscriptions = [];
+        }
+        function listen(target, event) {
+            if(!target || !(target.on instanceof Function) || !(target.un instanceof Function)) return;
+            target.on(event, changed);
+            subscriptions.push({ target: target, event: event, handler: changed });
+        }
+        function bindCollection(collection) {
+            if(!collection) return;
+            listen(collection, "add");
+            listen(collection, "remove");
+            const layers = collection.getArray instanceof Function ? collection.getArray() : [];
+            (layers || []).forEach(layer => {
+                listen(layer, "change:visible");
+                if(layer.getLayers instanceof Function) bindCollection(layer.getLayers());
+            });
+        }
+        function bind() {
+            detach();
+            bindCollection(ctx.map.getLayers && ctx.map.getLayers());
+            const visited = new Set();
+            ["#root-features", "#root-layers"].forEach(selector => {
+                walk(ctx.ol.udown instanceof Function && ctx.ol.udown(selector), node => {
+                    if(visited.has(node)) return;
+                    visited.add(node);
+                    const config = node.vars instanceof Function && node.vars("layer");
+                    if(config && config.workspace && config.workspace.botovaInputUri === ctx.uri) {
+                        listen(node, "destroy");
+                    }
+                });
+            });
+        }
+        function changed() {
+            if(disposed || timer !== null) return;
+            timer = setTimeout(() => {
+                timer = null;
+                if(disposed) return;
+                bind();
+                callback();
+            }, 0);
+        }
+        bind();
+        return () => {
+            disposed = true;
+            if(timer !== null) clearTimeout(timer);
+            detach();
+        };
+    }
+    return { context: context, entries: entries, remove: remove, forget: forget, watch: watch };
+})();
 const DocumentContentReuse = require("vcl-comps/DocumentContentReuse");
 const BotovaRendering = require("veldoffice/botova/Rendering");
 const guessSikbEntity = require("veldapps-imsikb/guess");
@@ -53,28 +205,52 @@ const guessSikbEntity = require("veldapps-imsikb/guess");
 const locale_ns = window.locale;
 locale_ns.prefixed(["Document.sikb"], {
     nl: {
-        "-summary.projects": "Projecten",
+        "-bkn-template.label": "BKN template (v202606)",
+        "-bkn-boskalis.label": "BKN template (v202610)",
+        "-bkn-v202612.label": "BKN template (v202612)",
+        "-bkn-result-unavailable": "BoToVa-resultaat niet beschikbaar: %s",
+        "-botova-data.filter-soil": "AS3000 Grond",
+        "-botova-data.filter-water": "AS3000 Water",
+        "-botova-data.filter-judgment": "Toetsoordeel",
+        "-botova-data.filter-calculated": "Berekende waarde",
+        "-botova-data.samples": "Analysemonsters",
+        "-botova-data.analyses": "Analyseresultaten",
+        "-botova-data.testing": "Toetsing",
+        "-tab.profiles": "Weergave",
+        "-tab.testing": "Toetsing",
+        "-botova-data.sample": "Monster",
+        "-botova-data.analysisSample": "Analysemonster",
+        "-botova-data.judgment": "Toetsoordeel",
+        "-botova-data.description": "Omschrijving toetsoordeel",
+        "-botova-data.location": "Meetpunt",
+        "-botova-data.depth": "Diepte (cm-mv)",
+        "-botova-data.observations": "Waarnemingen",
+        "-botova-data.package": "Analysepakket",
+        "-botova-data.matrix": "Monstersoort",
+        "-botova-data.sampleMatrix": "Matrix",
+        "-botova-data.testedAt": "Tijdstip toetsing",
+        "-botova-data.sampleTestedAt": "Tijdstip",
+        "-botova-data.message": "BoToVa-specifiek",
+        "-botova-data.parameter": "Parameter",
+        "-botova-data.group": "Groep",
+        "-botova-data.comparator": "Referentie",
+        "-botova-data.measured": "Gemeten waarde",
+        "-botova-data.calculated": "GSSD",
+        "-botova-data.thresholds": "Toetswaarden",
+        "-botova-data.analysedAt": "Tijdstip analyse",
+        "-botova-data.unavailable": "Resultaat-XML is niet beschikbaar in deze sessie.",
+        "-botova-data.error": "Toetsingsresultaten konden niet worden weergegeven",
+        "-botova-data.fieldwork-unavailable": "Brongegevens konden niet worden geladen; toetsingsresultaten worden zonder veldwerkkoppelingen getoond",
         "-profile-count.one": "1 profiel",
         "-profile-count.many": "%d profielen",
         "-profile-count.filtered": "%d/%d profielen",
-        "-summary.boreholes": "Boringen",
-        "-summary.legacy-boreholes": "Meetpunten",
-        "-summary.boreholes-with-geometry": "Boringen met geometrie",
-        "-summary.legacy-boreholes-with-geometry": "Meetpunten met geometrie",
-        "-summary.layers": "Lagen",
-        "-summary.characteristics": "Kenmerken",
-        "-summary.samples": "Monsters",
-        "-summary.samples-by-type": "Monsters per type",
-        "-summary.analysis": "Analyses",
-        "-summary.entity": "Entiteit",
-        "-summary.count": "Aantal",
-        "-summary.type": "Type",
-        "-summary.sample-type-unknown": "Onbekend",
+        "-profile-count.rendered": "%d van %d profielen gerenderd",
         "-follow-editor.label": "Weergave volgt editor",
         "-follow-editor.title": "Selecteer automatisch in de weergave het profiel van de SIKB-feature bij de cursor",
         "-validate.label": "Valideren",
         "-test.label": "Toetsen",
         "-options.label": "Opties",
+        "-source-settings.label": "Broncode instellingen",
         "-options.title": "Weergave- en navigatieopties",
         "-layout-horizontal.label": "Horizontaal",
         "-layout-vertical.label": "Verticaal",
@@ -87,6 +263,7 @@ locale_ns.prefixed(["Document.sikb"], {
         "-profile-finishing.label": "Afwerkingen",
         "-profile-sample.label": "Monsters",
         "-dim-unrelated.label": "Niet-betrokken profielen lichter tonen",
+        "-short-urn-codes.label": "Afgekorte urn codes weergeven",
         "-botova-overview.title": "BoToVa-toetsingen",
         "-botova-overview.empty": "Toetsresultaten zijn nog niet bekend.",
         "-botova-overview.pending": "Bezig met toetsen",
@@ -110,32 +287,63 @@ locale_ns.prefixed(["Document.sikb"], {
         "-botova-overview.expand": "Toetsing uitklappen",
         "-botova-overview.collapse": "Toetsing inklappen",
         "-botova-overview.analyses": "Analyses",
+        "-map-document-with-testing": "Document (alles, inclusief toetsing)",
+        "-map-document-all": "Document (alles)",
         "-botova-overview.map": "Toon op kaart",
-        "-botova-overview.retry": "Opnieuw proberen"
+        "-botova-overview.map-active": "Op kaart; klik om te verwijderen",
+        "-botova-overview.map-hidden": "Op kaart, maar de laag is uitgeschakeld; klik om te verwijderen",
+        "-botova-overview.map-remove-confirm": "De volgende toetsing(en) van de kaart halen: %s?",
+        "-botova-overview.retry": "Opnieuw proberen",
     },
     en: {
-        "-summary.projects": "Projects",
+        "-map-document-with-testing": "Document (all, including assessments)",
+        "-map-document-all": "Document (all)",
+        "-bkn-template.label": "BKN template (v202606)",
+        "-bkn-boskalis.label": "BKN template (v202610)",
+        "-bkn-v202612.label": "BKN template (v202612)",
+        "-bkn-result-unavailable": "BoToVa result unavailable: %s",
+        "-botova-data.filter-soil": "AS3000 Soil",
+        "-botova-data.filter-water": "AS3000 Water",
+        "-botova-data.filter-judgment": "Assessment",
+        "-botova-data.filter-calculated": "Calculated value",
+        "-botova-data.samples": "Analysis samples",
+        "-botova-data.analyses": "Analysis results",
+        "-botova-data.testing": "Testing",
+        "-tab.profiles": "View",
+        "-tab.testing": "Testing",
+        "-botova-data.sample": "Sample",
+        "-botova-data.analysisSample": "Analysis sample",
+        "-botova-data.judgment": "Assessment",
+        "-botova-data.description": "Assessment description",
+        "-botova-data.location": "Location",
+        "-botova-data.depth": "Depth (cm below surface)",
+        "-botova-data.observations": "Observations",
+        "-botova-data.package": "Analysis package",
+        "-botova-data.matrix": "Sample type",
+        "-botova-data.sampleMatrix": "Matrix",
+        "-botova-data.testedAt": "Testing time",
+        "-botova-data.sampleTestedAt": "Time",
+        "-botova-data.message": "BoToVa specific",
+        "-botova-data.parameter": "Parameter",
+        "-botova-data.group": "Group",
+        "-botova-data.comparator": "Comparator",
+        "-botova-data.measured": "Measured value",
+        "-botova-data.calculated": "Standardized value",
+        "-botova-data.thresholds": "Thresholds",
+        "-botova-data.analysedAt": "Analysis time",
+        "-botova-data.unavailable": "Result XML is unavailable in this session.",
+        "-botova-data.error": "Unable to display testing results",
+        "-botova-data.fieldwork-unavailable": "Source data could not be loaded; testing results are shown without fieldwork links",
         "-profile-count.one": "1 profile",
         "-profile-count.many": "%d profiles",
         "-profile-count.filtered": "%d/%d profiles",
-        "-summary.boreholes": "Boreholes",
-        "-summary.legacy-boreholes": "Boreholes",
-        "-summary.boreholes-with-geometry": "Boreholes with geometry",
-        "-summary.legacy-boreholes-with-geometry": "Boreholes with geometry",
-        "-summary.layers": "Layers",
-        "-summary.characteristics": "Characteristics",
-        "-summary.samples": "Samples",
-        "-summary.samples-by-type": "Samples by type",
-        "-summary.analysis": "Analysis",
-        "-summary.entity": "Entity",
-        "-summary.count": "Count",
-        "-summary.type": "Type",
-        "-summary.sample-type-unknown": "Unknown",
+        "-profile-count.rendered": "%d of %d profiles rendered",
         "-follow-editor.label": "View follows editor",
         "-follow-editor.title": "Automatically select in the view the profile for the SIKB feature at the cursor",
         "-validate.label": "Validate",
         "-test.label": "Test",
         "-options.label": "Options",
+        "-source-settings.label": "Source code settings",
         "-options.title": "Display and navigation options",
         "-layout-horizontal.label": "Horizontal",
         "-layout-vertical.label": "Vertical",
@@ -148,6 +356,7 @@ locale_ns.prefixed(["Document.sikb"], {
         "-profile-finishing.label": "Finishings",
         "-profile-sample.label": "Samples",
         "-dim-unrelated.label": "Dim unrelated profiles",
+        "-short-urn-codes.label": "Show abbreviated URN codes",
         "-botova-overview.title": "BoToVa tests",
         "-botova-overview.empty": "Test results are not yet available.",
         "-botova-overview.pending": "Testing in progress",
@@ -172,7 +381,10 @@ locale_ns.prefixed(["Document.sikb"], {
         "-botova-overview.collapse": "Collapse test",
         "-botova-overview.analyses": "Analyses",
         "-botova-overview.map": "Show on map",
-        "-botova-overview.retry": "Try again"
+        "-botova-overview.map-active": "On map; click to remove",
+        "-botova-overview.map-hidden": "On map, but the layer is hidden; click to remove",
+        "-botova-overview.map-remove-confirm": "Remove these tests from the map: %s?",
+        "-botova-overview.retry": "Try again",
     }
 });
 const locale = locale_ns.prefixed("Document");
@@ -1524,7 +1736,11 @@ function renderBoreholeProfileCard(profile, index, registry, patternScope, conte
     return SikbProfileRendering.renderBoreholeProfileCard(profile, index, registry, patternScope, sikbProfileRenderingOptions(context));
 }
 function renderSikbProfileLegend(descriptionNorm, profiles) {
-    return SikbProfileRendering.renderProfileLegend(descriptionNorm, profiles);
+    const total = profiles.length;
+    const title = js.sf(sikbLocale("-profile-count.rendered"), 0, total);
+    return SikbProfileRendering.renderProfileLegend(descriptionNorm, profiles).replace(/<\/div>$/,
+        js.sf("<span class='sikb-legend-profile-count' data-sikb-profile-count title='%H' aria-label='%H'>0/%d</span></div>",
+            title, title, total));
 }
 function normalizeSikbExportFileName(value, fallback) {
     const name = String(value || fallback || "data").trim().replace(/[\\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_").replace(/^_+|_+$/g, "");
@@ -1718,9 +1934,10 @@ function bknCreateTimer() {
     };
     return timer;
 }
-function bknWorkbookRows(result, action, timer) {
+function bknWorkbookRows(result, action, timer, testingDocs) {
     return SikbBknTemplate.createRows(result, {
         timer: timer,
+        testingDocs: testingDocs,
         compareNaturalCodes: compareNaturalProfileCodes,
         isAnalysisSample: isAnalysisSample,
         testingConclusionLabel: testingConclusionLabel,
@@ -1728,12 +1945,38 @@ function bknWorkbookRows(result, action, timer) {
         resolveGmlId: action ? sikbLinkGmlIdResolverForAction(action) : null,
         warn: e => {
             if (typeof console !== "undefined" && console.warn) {
-                console.warn("[Document.sikb] BKN sample testing report failed", e);
+                console.warn("[Document.sikb] BKN export", e);
             }
         }
     });
 }
-function exportSikbBknTemplateExcel(action) {
+async function bknTestingDocuments(action) {
+    const source = action.up("vcl/ui/Node-closeable");
+    const resource = action.vars(["resource"]) || {};
+    const inputs = isBotovaInputResource(resource, documentNameFor(action)) ? [source] : sikbTestingInputNodes(source);
+    const latest = new Map();
+    inputs.forEach(input => {
+        reconcileBotovaTestingRuns(input);
+        (botovaTestingRuns.get(input) || []).forEach(run => {
+            const file = run.files.filter(item => botovaFileKind(item) === "result").slice(-1)[0];
+            if(run.status === "result" && file) latest.set(String(run.toets).replace(/^T/i, "").toUpperCase(), { file, code: run.toets });
+        });
+    });
+    return Promise.all(Array.from(latest.values()).map(async entry => {
+        const file = entry.file;
+        const node = file.text ? null : await file.node;
+        const resource = node && node.vars && node.vars(["resource"]) || node && node.resource || {};
+        let text = file.text || resource.text || node && node.text;
+        if(!text && file.uri) text = await content(await req("devtools/Resources").get(file.uri));
+        if(!text) throw new Error(js.sf(sikbLocale("-bkn-result-unavailable"), file.uri || entry.code));
+        return { uri: file.uri, code: entry.code, result: BotovaStreamResult.collect(text).xml };
+    }));
+}
+function sikbBknTemplateVersion(variant) {
+    return variant === "boskalis" ? "v202610" :
+        variant === "v202612" ? "v202612" : "v202606";
+}
+function exportSikbBknTemplateExcel(action, variant) {
     return withSikbExportLoading(() => {
         const timer = bknCreateTimer();
         const root = action.up("Tabs<Document>:root") || action;
@@ -1742,33 +1985,43 @@ function exportSikbBknTemplateExcel(action) {
             action.app().alert("Geen SIKB-document gevonden om te exporteren.");
             return null;
         }
-        return loadSikbSpreadsheetLibrary().then(XLSX => {
+        return Promise.all([loadSikbSpreadsheetLibrary(), bknTestingDocuments(action)]).then(async ([XLSX, testingDocs]) => {
             timer.mark("loadSikbSpreadsheetLibrary");
             if (!XLSX || !XLSX.utils || !(XLSX.write instanceof Function)) {
                 throw new Error("SheetJS module xlsx is niet beschikbaar");
             }
             const workbook = XLSX.utils.book_new();
-            const rowsBySheet = bknWorkbookRows(result, action, timer);
-            BKN_TEMPLATE_SHEETS.forEach(def => {
+            const baseRows = bknWorkbookRows(result, action, timer, testingDocs);
+            const rowsBySheet = variant === "boskalis" ? SikbBknTemplate.createBoskalisRows(baseRows) :
+                variant === "v202612" ? SikbBknTemplate.createV202612Rows(baseRows) : baseRows;
+            const sheets = variant === "boskalis" ? SikbBknTemplate.boskalisSheets :
+                variant === "v202612" ? SikbBknTemplate.v202612Sheets : BKN_TEMPLATE_SHEETS;
+            sheets.forEach(def => {
                 const headers = def.columns;
                 const rows = rowsBySheet[def.name] || [];
                 const aoa = headers.length ? [headers].concat(rows.map(row => headers.map(column => row[column] === undefined || row[column] === null ? "" : row[column]))) : [];
                 const sheet = timer.measure("aoa_to_sheet " + def.name + " (" + rows.length + ")", () => XLSX.utils.aoa_to_sheet(aoa));
-                if (headers.length) {
+                if (def.widths) {
+                    sheet["!cols"] = def.widths.map(width => ({ width }));
+                } else if (headers.length) {
                     sheet["!cols"] = headers.map(header => ({
                         wch: Math.max(10, Math.min(32, String(header).length + 2))
                     }));
                 }
                 XLSX.utils.book_append_sheet(workbook, sheet, def.name.substring(0, 31));
             });
-            const array = timer.measure("XLSX.write", () => XLSX.write(workbook, {
+            let array = timer.measure("XLSX.write", () => XLSX.write(workbook, {
                 bookType: "xlsx",
                 type: "array"
             }));
+            if (variant === "v202612") {
+                array = await SikbBknTemplate.formatV202612Workbook(array, rowsBySheet, XLSX.utils.encode_col);
+                timer.mark("formatV202612Workbook");
+            }
             timer.log();
             return downloadSikbExportBlob(action, new Blob([array], {
                 type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            }), sikbExportBaseName(action) + "-BKN_template.xlsx").then(() => workbook);
+            }), sikbExportBaseName(action) + "-BKN_template-" + sikbBknTemplateVersion(variant) + ".xlsx").then(() => workbook);
         }).
         catch(e => {
             timer.log();
@@ -2015,6 +2268,9 @@ function sampleTestingDepthLabelForRange(range) {
     return range ? js.sf("%s-%s", compactDepthLabel(range.top), compactDepthLabel(range.bottom)) : "";
 }
 function sampleTestingSourceSamplesForRow(row, context) {
+    if(row && row.fieldwork && row.fieldwork.sample) {
+        return [row.fieldwork.sample].concat(row.fieldwork.samples.filter(sample => sample !== row.fieldwork.sample));
+    }
     const samples = [];
     const seen = {};
     const sampleIndex = context && context.sampleIndex || {};
@@ -2030,6 +2286,7 @@ function sampleTestingSourceSamplesForRow(row, context) {
     return samples;
 }
 function sampleTestingBoreholesForRow(row, context) {
+    if(row && row.fieldwork) return row.fieldwork.boreholes;
     const boreholes = [];
     const sampleIndex = context && context.sampleIndex || {};
     const boreholeIndex = context && context.boreholeIndex || {};
@@ -2043,23 +2300,110 @@ function sampleTestingMeetpuntenLabelForRow(row, context) {
     return sampleTestingBoreholesForRow(row, context).map(borehole => featureNameOf(borehole, "Meetpunt")).filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(", ");
 }
 function sampleTestingTrajectoryLabelForRow(row, context) {
-    return sampleTestingSourceSamplesForRow(row, context).map(sampleTestingDepthRangeOf).map(sampleTestingDepthLabelForRange).filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(", ");
+    const samples = sampleTestingSourceSamplesForRow(row, context);
+    const trajectories = row && row.fieldwork ? samples.concat(row.fieldwork.filters) : samples;
+    return trajectories.map(sampleTestingDepthRangeOf).map(sampleTestingDepthLabelForRange).filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(", ");
+}
+const sampleTestingVersionedLookups = new Map();
+function sampleTestingLookupVersion(context) {
+    const source = context && context.model && context.model.source;
+    const version = context && SikbProfiles.sikbVersionOf(source || {}, context.xml);
+    if(version === 13.5 || version === 14.8) return String(version);
+    return version === 14.9 ? "current" : "";
+}
+function requestSampleTestingVersionedLookup(context, onReady) {
+    const version = sampleTestingLookupVersion(context);
+    if(!version || version === "current") return;
+    const existing = sampleTestingVersionedLookups.get(version);
+    if(existing && existing.tables) return;
+    let pending = existing && existing.pending;
+    if(!pending) {
+        const paths = version === "13.5" ?
+            ["json!sikb/13.5/immetingen/lookup/nl_NL", "json!sikb/13.5/imsikb0101/lookup/nl_NL"] :
+            ["json!sikb/14.8/immetingen-all", "json!sikb/14.8/imsikb0101-all"];
+        const state = {};
+        sampleTestingVersionedLookups.set(version, state);
+        pending = new Promise(resolve => require(paths, (immetingen, imsikb0101) => {
+            state.tables = { immetingen, imsikb0101 };
+            resolve(true);
+        }, error => {
+            if(sampleTestingVersionedLookups.get(version) === state) sampleTestingVersionedLookups.delete(version);
+            console.warn("SIKB-monstersoortcodelijst kon niet worden geladen", error);
+            resolve(false);
+        }));
+        state.pending = pending;
+    }
+    pending.then(loaded => { if(loaded) onReady(); });
+}
+function sampleTestingVersionedEntry(reference, tables) {
+    const parts = reference.toLowerCase().split(":");
+    const domain = parts[1], category = parts[2], id = parts[4];
+    const other = domain === "immetingen" ? "imsikb0101" : "immetingen";
+    for(const namespace of [domain, other]) {
+        const source = tables[namespace] || {};
+        const key = Object.keys(source).find(name => {
+            const table = source[name];
+            return name.replace(/^sikb\./i, "").replace(/_c$/i, "").toLowerCase() === category ||
+                String(table && table["@_urnKey"] || "").toLowerCase() === category;
+        });
+        const table = source[key];
+        const entries = Array.isArray(table) ? table : table && Object.values(table).find(Array.isArray);
+        const entry = entries && entries.find(item => String(item.ID) === id);
+        if(entry) return entry;
+    }
+    return null;
+}
+function sampleTestingMatrixValueOf(sample) {
+    return depthValueFor(sample, ["spec:materialClass", "immetingen:materialClass",
+        "imsikb0101:materialClass", "materialClass", "immetingen:soilType",
+        "imsikb0101:soilType", "soilType", "lithology", "grondsoort"]);
+}
+function sampleTestingMatrixValueLabel(value, context) {
+    const reference = normalizedReference(value);
+    const text = textOf(value);
+    // Resolve the complete reference: its namespace and codelist matter.
+    const version = sampleTestingLookupVersion(context);
+    const tables = version && sampleTestingVersionedLookups.get(version);
+    const entry = /^urn:(?:immetingen|imsikb0101):[^:]+:id:[^:]+$/i.test(reference) ?
+        version === "current" ? SikbLookup(reference) :
+            tables && tables.tables && sampleTestingVersionedEntry(reference, tables.tables) : null;
+    const description = entry && (entry.Omschrijving || entry.omschrijving || entry.Waarde || entry.waarde || entry.Code);
+    if(description) return String(description);
+    // Keep an unknown reference intact, including its namespace and codelist.
+    return String(reference || text || "");
 }
 function sampleTestingMatrixLabelForRow(row, context) {
-    return sampleTestingSourceSamplesForRow(row, context).map(materialLabelOf).filter(Boolean).filter((value, index, all) => all.indexOf(value) === index).join(", ");
+    return sampleTestingSourceSamplesForRow(row, context).map(sampleTestingMatrixValueOf)
+        .map(value => sampleTestingMatrixValueLabel(value, context)).filter(Boolean)
+        .filter((value, index, all) => all.indexOf(value) === index).join(", ");
 }
 function sampleTestingIntervalOverlapsRanges(interval, ranges) {
     return ranges.some(range => interval.upper < range.bottom && interval.lower > range.top);
 }
-function sampleTestingObservationLabelsForRow(row, context) {
-    const ranges = sampleTestingSourceSamplesForRow(row, context).map(sampleTestingDepthRangeOf).filter(Boolean);
+function sampleTestingObservationLabelsForRow(row, context, references) {
+    const samples = sampleTestingSourceSamplesForRow(row, context);
+    const ranges = (row && row.fieldwork ? samples.concat(row.fieldwork.filters) : samples)
+        .map(sampleTestingDepthRangeOf).filter(Boolean);
     const labels = [];
     const xml = context && context.xml;
     const objectIndex = context && context.objectIndex;
 
     if (!ranges.length || !xml) return "";
     sampleTestingBoreholesForRow(row, context).forEach(borehole => {
-        collectBoreholeProfileIntervals(borehole, xml, objectIndex, context).filter(interval => interval.kind === "Laag" && sampleTestingIntervalOverlapsRanges(interval, ranges)).forEach(interval => pushUnique(labels, reportProfileDescriptionFor(interval)));
+        const linked = row.fieldwork && row.fieldwork.samplesByBorehole.get(borehole);
+        const boreholeRanges = linked ? linked.map(sampleTestingDepthRangeOf).filter(Boolean) : ranges;
+        collectBoreholeProfileIntervals(borehole, xml, objectIndex, context)
+            .filter(interval => interval.kind === "Laag" && sampleTestingIntervalOverlapsRanges(interval, boreholeRanges))
+            .forEach(interval => {
+                pushUnique(labels, reportProfileDescriptionFor(interval));
+                if(!references || !interval.target) return;
+                resolveCharacteristicTargets(interval.target, objectIndex, context).forEach(characteristic => {
+                    [characteristicIndicatorValueOf(characteristic), characteristicResultValueOf(characteristic)]
+                        .map(value => normalizedReference(value) || textOf(value))
+                        .filter(value => /^urn:/i.test(value))
+                        .forEach(value => references.add(value));
+                });
+            });
     });
     return labels.join(" | ");
 }
@@ -2137,7 +2481,7 @@ function renderSikbSampleTestingReport(report, context, registry, filterState, b
             botovaOverview === undefined ? "<p>Dit document bevat nog geen toetsingsresultaten.</p>" : "",
             botovaOverview || "");
     }
-    const projectSummary = renderSikbProjectSummary(context, "Analysemonster-toetsingen", "Geen Borehole-objecten gevonden; rapportage op basis van Sample-objecten met specimenType urn:immetingen:MonsterType:id:10.", registry);
+    const projectSummary = renderSikbProjectSummary(context, "Analysemonster-toetsingen", "Geen meetpunten gevonden; rapportage op basis van Sample-objecten met specimenType urn:immetingen:MonsterType:id:10.", registry);
     return SikbSampleTestingRendering.renderReport({
         showZero: filterState.showZero,
         projectSummary: projectSummary,
@@ -2713,9 +3057,13 @@ function sikbProfileCountLabel(matched, total) {
     return matched !== total ? js.sf(sikbLocale("-profile-count.filtered"), matched, total) :
         js.sf(sikbLocale(total === 1 ? "-profile-count.one" : "-profile-count.many"), total);
 }
-function updateSikbProfileHeaderCount(root, matched, total) {
+function updateSikbProfileFooterCount(root, rendered, total) {
     const count = root && root.querySelector("[data-sikb-profile-count]");
-    if(count) count.textContent = sikbProfileCountLabel(matched, total);
+    if(!count) return;
+    const title = js.sf(sikbLocale("-profile-count.rendered"), rendered, total);
+    count.textContent = rendered + "/" + total;
+    count.setAttribute("title", title);
+    count.setAttribute("aria-label", title);
 }
 function sikbPreviewCountText(state) {
     const total = state.profiles.length;
@@ -2738,7 +3086,7 @@ function updateSikbPreviewCount(preview) {
     const filterRoot = root && root.querySelector("[data-sikb-preview-filters]");
     const count = filterRoot && filterRoot.querySelector("[data-sikb-filter-count]");
     if (count) count.textContent = text;
-    updateSikbProfileHeaderCount(root, state.matches.length, state.profiles.length);
+    updateSikbProfileFooterCount(root, state.rendered, state.profiles.length);
     const vclCount = preview.ud && preview.ud("#sikb_filter_count");
     vclCount && vclCount.setContent(text);
     const header = preview.ud && preview.ud("#sikb_filter_header");
@@ -3887,14 +4235,11 @@ function renderSikbProjectSummaryContent(context, profileTitle, fallbackText, re
     return [js.sf("<strong class='profile-clickable'%s>%H</strong>", sikbInstanceAttrs(registry, project, title), title)].concat((parts.length ? parts : [fallbackText]).map(part => js.sf("<span class='sikb-summary-value'>%H</span>", part))).join("<span class='sikb-preview-separator'>·</span>");
 }
 function renderSikbProjectSummary(context, profileTitle, fallbackText, registry) {
-    return "<div class='sikb-profile-summary'>" + renderSikbProjectSummaryContent(context, profileTitle, fallbackText, registry) + "</div>";
+    return renderSikbPreviewHeader(context, profileTitle, fallbackText, registry);
 }
-function renderSikbPreviewHeader(context, profileTitle, fallbackText, registry, profileCount) {
-    const count = Number.isFinite(profileCount) ? sikbProfileCountLabel(profileCount, profileCount) : "";
+function renderSikbPreviewHeader(context, profileTitle, fallbackText, registry) {
     return "<div class='sikb-preview-header'><span class='sikb-preview-header-summary'>" +
-        renderSikbProjectSummaryContent(context, profileTitle, fallbackText, registry) + "</span>" +
-        (count ? "<span class='sikb-preview-profile-count'><span class='sikb-preview-separator'>·</span>" +
-            "<span data-sikb-profile-count>" + js.sf("%H", count) + "</span></span>" : "") + "</div>";
+        renderSikbProjectSummaryContent(context, profileTitle, fallbackText, registry) + "</span></div>";
 }
 function setSikbPreviewFiltersVisible(component, visible) {
 	const root = component.up("Tabs<Document>:root") || component.up(":root") || component;
@@ -3955,6 +4300,18 @@ function toggleSikbPreviewFilterLocation(button) {
     if(visible) scheduleSikbLargeFilterSuggestions(button, root.qs("#preview"));
     return true;
 }
+function initializeSikbProfileLayout(preview, profiles) {
+    if(!preview || !profiles.length || preview.vars("sikb.preview.layout-initialized")) return;
+    preview.vars("sikb.preview.layout-initialized", true);
+    const root = preview.up("Tabs<Document>:root");
+    if(!root || root.vars(["sikb.profile.layoutChosen"])) return;
+    const choice = root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
+    const count = Number(choice.count || choice.columns || 3);
+    if(choice.direction !== "vertical" && Number.isFinite(count) && count > profiles.length) {
+        root.vars("sikb.profile.layout", { direction: "horizontal", count: profiles.length });
+        syncSikbProfileLayoutOptions(root);
+    }
+}
 function sikbProfileLayoutOf(preview) {
     const root = preview && preview.up && preview.up("Tabs<Document>:root");
     const choice = root && root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
@@ -3978,6 +4335,90 @@ function sikbProfileLayoutOf(preview) {
     return direction === "horizontal" ? { columns: count, rows: other, direction: direction } :
         { columns: other, rows: count, direction: direction };
 }
+function syncSikbShortUrnOption(root) {
+    const enabled = root.vars(["sikb.botova.showShortUrnCodes"]) === true;
+    root.syncClass("sikb-show-short-urn-codes", enabled);
+    const button = root.qs("#sikb-short-urn-codes");
+    if(button) button.setSelected(enabled);
+}
+function sikbTestingList(root) {
+    const view = root.qs("#sikb-testing-view");
+    const container = view && view.vars(["sikb.testing.container"]);
+    return container && container.qs("#list");
+}
+function syncSikbOptionsMenu(root) {
+    const popup = root.qs("#popup-document-options");
+    if(!popup) return;
+    const tab = root.qs("#tabs-sections").getSelectedControl(1);
+    const profiles = tab === root.qs("#tab-preview");
+    const testing = tab === root.qs("#tab-sikb-testing");
+    const validation = String((root.vars(["parser-document-result"]) || {}).type || "")
+        .startsWith("sikb/validatieresultaat/");
+    popup.getControls().forEach(control => {
+        if(control.hasClass && control.hasClass("sikb-profile-only")) control.setVisible(profiles && !validation);
+    });
+    const follow = popup.ud("#toggle-document-follow-source-option");
+    if(follow) follow.setVisible(profiles && !validation);
+    const shortUrn = popup.ud("#sikb-short-urn-codes");
+    if(shortUrn) shortUrn.setVisible(!validation &&
+        (tab === root.qs("#tab-data") || testing));
+    const list = testing && sikbTestingList(root);
+    if(testing) {
+        const rowHeight = popup.ud("#document-row-height-options");
+        if(!rowHeight) return;
+        rowHeight.setVisible(!!list);
+        const height = list && (root.vars(["sikb.testing.rowHeight"]) || list.getRowHeight());
+        [1, 2, 3].forEach(lines => {
+            const choice = popup.ud("#document-row-height-" + lines);
+            if(choice) choice.setSelected(!!height && Math.max(1, Math.min(3, Math.round(height / 23))) === lines);
+        });
+    }
+}
+function setSikbTestingRowHeight(root, lines) {
+    const list = sikbTestingList(root);
+    if(!list) return;
+    const height = lines * 23;
+    const view = root.qs("#sikb-testing-view");
+    root.vars("sikb.testing.rowHeight", height);
+    view.vars("sikb.testing.rowHeight", height);
+    view.vars(["sikb.testing.container"]).vars("sikb.testing.rowHeight", height);
+    list.vars("document.data.rowHeight", height);
+    list.getNode().style.setProperty("--document-data-row-height", height + "px");
+    list.getNode().style.setProperty("--document-data-lines", lines);
+    list.syncClass("document-data-multiline", lines > 1);
+    list.setRowHeight(height);
+    syncSikbOptionsMenu(root);
+}
+function sikbTestingRowHeightShortcut(root, evt) {
+    if(evt.defaultPrevented || evt.isComposing || evt.repeat) return;
+    // The produced character changes with Option; the physical number key does not.
+    const match = /^Digit([123])$/.exec(evt.code);
+    if(!match) return;
+    const target = evt.target;
+    const node = root.getNode();
+    if(target === node.ownerDocument.body) {
+        const viewers = root.app().qsa("Tabs<Document>:root").filter(viewer => viewer.isShowing());
+        if(viewers.length !== 1 || viewers[0] !== root) return;
+    } else if(!node.contains(target)) {
+        return;
+    } else {
+        const container = root.qs("#sikb-testing-view").vars(["sikb.testing.container"]);
+        const filter = container && container.qs("#q");
+        if((!filter || target !== filter.getNode()) &&
+            target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), .ace_editor")) return;
+    }
+    evt.preventDefault();
+    return Number(match[1]);
+}
+function syncSikbTechnicalOptions(popup, altKey) {
+    const controls = ["#sikb-technical-options-separator", "#toggle-document-console-option",
+        "#button-ace-settings"].map(selector => popup.ud(selector));
+    controls.forEach(control => {
+        if(!control) return;
+        control.setIndex(popup.getControls().length - 1);
+        control.setVisible(altKey === true);
+    });
+}
 function syncSikbProfileLayoutOptions(root) {
     const layout = root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
     const selectedCount = layout.count || layout.columns || 3;
@@ -4000,6 +4441,7 @@ function setSikbDimUnrelated(root, enabled) {
         !!(root.vars(["sikb.profile.selectedIndices"]) || []).length);
 }
 function setSikbProfileLayout(root, direction, count) {
+    root.vars("sikb.profile.layoutChosen", true);
     root.vars("sikb.profile.layout", { direction: direction, count: count });
     syncSikbProfileLayoutOptions(root);
     const preview = root.qs("#preview");
@@ -4148,13 +4590,13 @@ async function renderSikbPreview(action, result, isCurrent) {
         (isNaN(version) || version > 10);
     const sharedContext = canShowSampleTesting ? createSikbObjectContext(result) : null;
     const progressive = largeSikbProfilePreview(result, sharedContext);
-    if (sharedContext && sharedContext.objects && !sharedContext.objects.boreholes.length) {
+    if (sharedContext && !sharedContext.measurementPoints.length) {
         updateSikbPreviewProgress(action, "Toetsresultaten koppelen", "Monsters en analyses worden voorbereid.");
         await yieldSikbPreviewPaint();
         if (isCurrent && !isCurrent()) return false;
     }
-    const sampleTestingReport = sharedContext && sharedContext.objects &&
-        !sharedContext.objects.boreholes.length ?
+    const sampleTestingReport = sharedContext &&
+        !sharedContext.measurementPoints.length ?
         collectSikbSampleTestingReport(result, sharedContext, action) : null;
     if (sampleTestingReport) {
         updateSikbPreviewProgress(action, "Toetsresultaten weergeven", sampleTestingReport.rows.length + " monsters verwerkt.");
@@ -4220,8 +4662,9 @@ async function renderSikbPreview(action, result, isCurrent) {
         });
         return sampleTestingReport.rows.length;
     }
-    const profileTitle = legacy ? (profiles.length === 1 ? "1 Meetpunt-profiel" : js.sf("%d Meetpunt-profielen", profiles.length)) : (profiles.length === 1 ? "1 Borehole-profiel" : js.sf("%d Borehole-profielen", profiles.length));
-    const emptyText = legacy ? "Geen Meetpunten gevonden." : "Geen Borehole-objecten gevonden.";
+    initializeSikbProfileLayout(preview, profiles);
+    const profileTitle = profiles.length === 1 ? "1 Meetpunt-profiel" : js.sf("%d Meetpunt-profielen", profiles.length);
+    const emptyText = "Geen meetpunten gevonden.";
     const fallbackSummary = profiles.length ? "SVG-weergave op basis van profiel-, laag-, filter-, afwerking- en monsterintervallen." : emptyText;
     preview.addClass("sikb-profiles");
     preview.addClass("shrink");
@@ -4236,7 +4679,7 @@ async function renderSikbPreview(action, result, isCurrent) {
     const placeholderStarted = sikbProfileNow();
     const placeholderHtml = profiles.length ? renderSikbProfileSourceBookmarks(profiles, collection.context) : "";
     const placeholderMarkupMs = sikbProfileNow() - placeholderStarted;
-    const content = [renderSikbPreviewHeader(collection.context, profileTitle, fallbackSummary, registry, profiles.length), "<div class='sikb-profile-layout'><div class='sikb-profile-zoom-viewport'><div class='sikb-profile-zoom-content'><div class='sikb-profile-preview'>", "<svg class='sikb-profile-defs' width='0' height='0' aria-hidden='true'><defs>", renderSoilPatternDefs(patternScope), "</defs></svg>", sikbPreviewUseVclFilters(preview) ? "" : renderSikbPreviewFilterControls(profiles, stats), profiles.length ? js.sf("<div class='%s'>%s</div>", profiles.length === 1 ? "sikb-profile-grid single-profile" : "sikb-profile-grid", placeholderHtml) : "", profiles.length ? "<div class='sikb-profile-sentinel' data-sikb-profile-sentinel></div>" : "", "</div></div>", js.sf("<div class='sikb-profile-scroll-proxy' tabindex='0' aria-label='%H'><div class='sikb-profile-scroll-spacer'></div></div>", sikbLocale("-profile-scroll.label")), "</div>", renderSikbProfileLegend(descriptionNorm, profiles), "</div>"].join("");
+    const content = [renderSikbPreviewHeader(collection.context, profileTitle, fallbackSummary, registry), "<div class='sikb-profile-layout'><div class='sikb-profile-zoom-viewport'><div class='sikb-profile-zoom-content'><div class='sikb-profile-preview'>", "<svg class='sikb-profile-defs' width='0' height='0' aria-hidden='true'><defs>", renderSoilPatternDefs(patternScope), "</defs></svg>", sikbPreviewUseVclFilters(preview) ? "" : renderSikbPreviewFilterControls(profiles, stats), profiles.length ? js.sf("<div class='%s'>%s</div>", profiles.length === 1 ? "sikb-profile-grid single-profile" : "sikb-profile-grid", placeholderHtml) : "", profiles.length ? "<div class='sikb-profile-sentinel' data-sikb-profile-sentinel></div>" : "", "</div></div>", js.sf("<div class='sikb-profile-scroll-proxy' tabindex='0' aria-label='%H'><div class='sikb-profile-scroll-spacer'></div></div>", sikbLocale("-profile-scroll.label")), "</div>", renderSikbProfileLegend(descriptionNorm, profiles), "</div>"].join("");
     const contentMarkupMs = sikbProfileNow() - placeholderStarted - placeholderMarkupMs;
     const insertStarted = sikbProfileNow();
     previewHtml.setContent(content);
@@ -4359,20 +4802,735 @@ function sikbValidationValue(object, names) {
         wanted.indexOf(sikbSummaryLocalName(name)) !== -1)[0];
     return key === undefined ? "" : textOf(object[key]);
 }
+const botovaDataRows = new WeakMap();
+function botovaDataLabel(key) {
+    return sikbLocale("-botova-data." + key);
+}
+function markBotovaShortUrnCodes(escapedText) {
+    return escapedText.replace(/( \(urn:[\w.-]+\))(?=,|$)/gi, "<span class='sikb-botova-short-urn'>$1</span>");
+}
+function renderBotovaObservations(value, references) {
+    const text = escapeBotovaToastText(value);
+    const label = text.replace(/(\S+)([ \t]+\(urn:[\w.-]+\))(?=\s*(?:[:,;|]|$))/gi,
+        (match, word, code) => /[:,;|]$|urn:/i.test(word) ?
+            match : word + "<span class='sikb-botova-short-urn'>" + code + "</span>");
+    const hint = [value, ...references].join("\n");
+    return `<div title='${escapeBotovaToastText(hint)}'>${label}</div>`;
+}
+function botovaDataTestingCode(origin) {
+    const code = origin.testingCode || BotovaTesting.toetsingCodeOfConclusion(origin.conclusion) || origin.code;
+    return code ? String(code).replace(/^T\.?/i, "").toUpperCase() : "";
+}
+function botovaSampleJudgments(sampleRows, parameterLabel) {
+    // The testing/Tabs table omits these three outcome categories.
+    const hidden = new Set(["2", "5", "26"]);
+    const columns = new Map();
+    const bySample = new Map();
+    sampleRows.forEach(row => {
+        const values = new Map();
+        bySample.set(row, values);
+        (row.assessedAnalyses || []).forEach(({ calculatedAnalyses: [analysis], origins }) => {
+            const parameter = parameterLabel(analysis);
+            if(!parameter) return;
+            origins.forEach(origin => {
+                const testing = botovaDataTestingCode(origin);
+                const judgment = BotovaTesting.toetsoordeelOfConclusion(origin.conclusion);
+                if(!testing || !judgment || hidden.has(String(judgment.ID))) return;
+                const label = (judgment.Omschrijving || judgment.Afkorting || String(judgment.ID)).trim();
+                const name = `${label} [T${testing}:${judgment.ID}]`;
+                if(!columns.has(name)) columns.set(name, { name, testing, judgmentId: judgment.ID });
+                if(!values.has(name)) values.set(name, new Set());
+                values.get(name).add(parameter);
+            });
+        });
+    });
+    // As in testing/Tabs, keep the encountered outcome order within each test.
+    const ordered = Array.from(columns.values()).sort((left, right) =>
+        left.testing.localeCompare(right.testing, undefined, { numeric: true }));
+    return { columns: new Map(ordered.map(column => [column.name, column.judgmentId])), bySample };
+}
+function botovaDataView(report, context, sourceKey) {
+    const field = SikbAnalysisReport.field;
+    const label = botovaDataLabel;
+    const unique = values => Array.from(new Set(values.filter(value => value !== "" && value != null))).join(", ");
+    const date = value => value && !isNaN(Date.parse(value)) ? BotovaRendering.testingDate({
+        "imsikb0101:testing": { "imsikb0101:dateTimeTesting": value }
+    }) : value || "";
+    const valuesOf = analysis => SikbAnalysisReport.analysisValues(analysis, value => {
+        const code = String(SikbCommon.normalizedReference(value) || value).split(":").pop();
+        return BotovaRendering.Eenheden[code] && /eenheid/i.test(String(value)) ?
+            BotovaRendering.Eenheden[code].Code : displayLabelOfValue(value);
+    });
+    const common = row => {
+        const judgments = row.conclusions.map(BotovaTesting.toetsoordeelOfConclusion).filter(Boolean);
+        return {
+            testing: unique(row.origins.map(botovaDataTestingCode).filter(Boolean).map(code => "T" + code)),
+            judgment: judgments.map(item => item.Afkorting || "?").join(" "),
+            description: unique(judgments.map(item => item.Omschrijving)),
+            testedAt: unique(row.origins.map(origin => date(textOf(field(origin.executedTesting ||
+                BotovaTesting.executedTestingOfConclusion(origin.conclusion), "dateTimeTesting"))))),
+            message: unique(row.conclusions.map(BotovaTesting.toetsmeldingOfConclusion)
+                .filter(Boolean).map(item => item.Omschrijving))
+        };
+    };
+    const project = (entries, row, parameter = {}) => {
+        const object = {};
+        Object.keys(entries).forEach(key => object[label(key)] = entries[key]);
+        botovaDataRows.set(object, {
+            row: row, parameterId: parameter.parameterId,
+            shortParameterUrn: parameter.parameterUrn ? shortUrnLabelOf(parameter.parameterUrn) : ""
+        });
+        return object;
+    };
+    const sourceSample = sample => {
+        if(!sample) return null;
+        const id = BotovaTesting.gmlIdOf(sample);
+        return context && context.sampleIndex &&
+            (context.sampleIndex[id] || context.sampleIndex[String(id).replace(/^_/, "")]) || sample;
+    };
+    const sampleDetails = new Map();
+    const detailsOf = sample => {
+        if(!sample) return { name: "", matrix: "" };
+        if(!sampleDetails.has(sample)) {
+            // Result XML can contain hundreds of observations under each sample.
+            sampleDetails.set(sample, {
+                name: SikbCommon.featureNameOf(sample, ""),
+                matrix: sampleTestingMatrixLabelForRow({ sample: sample }, context)
+            });
+        }
+        return sampleDetails.get(sample);
+    };
+    const fieldworkLinks = context && SikbProfiles.linkFieldworkTesting(report, context, sourceKey);
+    const sampleJudgments = botovaSampleJudgments(report.sampleRows, analysis => valuesOf(analysis).parameter);
+    const samples = report.sampleRows.map(row => {
+        const sample = sourceSample(row.sourceSample);
+        const linked = { sample: sample, fieldwork: fieldworkLinks && fieldworkLinks.bySample.get(row.sourceSample) };
+        const data = common(row);
+        const observationReferences = new Set();
+        const object = project({
+            testing: data.testing, sample: detailsOf(sample).name, judgment: data.judgment,
+            location: sampleTestingMeetpuntenLabelForRow(linked, context),
+            depth: sampleTestingTrajectoryLabelForRow(linked, context),
+            observations: sampleTestingObservationLabelsForRow(linked, context, observationReferences),
+            package: collectValuesForKeys(sample, ["imsikb0101:analysisPackage", "immetingen:analysisPackage", "analysisPackage"])
+                .map(displayLabelOfValue).join(", "),
+            description: data.description, message: data.message, sampleTestedAt: data.testedAt,
+            sampleMatrix: sampleTestingMatrixLabelForRow(linked, context)
+        }, row);
+        const values = sampleJudgments.bySample.get(row);
+        sampleJudgments.columns.forEach((_id, name) => {
+            object[name] = values.has(name) ? Array.from(values.get(name)).join(", ") : "";
+        });
+        const meta = botovaDataRows.get(object);
+        meta.observationReferences = observationReferences;
+        meta.sampleJudgmentColumns = sampleJudgments.columns;
+        return object;
+    });
+    const analyses = report.rows.map(row => {
+        const measured = valuesOf(row.sourceAnalysis);
+        const calculated = row.calculatedAnalyses.map(valuesOf);
+        const parameter = row.sourceAnalysis ? measured : calculated[0];
+        const data = common(row);
+        const sample = sourceSample(row.sample);
+        const details = detailsOf(sample);
+        const thresholds = BotovaRendering.Toetswaarden[parameter.parameterId] || {};
+        return project({
+            testing: data.testing, analysisSample: details.name, judgment: data.judgment,
+            parameter: parameter.parameter, group: parameter.group || unique(calculated.map(value => value.group)),
+            comparator: measured.comparator, measured: measured.value,
+            calculated: unique(calculated.map(value => value.value)),
+            thresholds: Object.keys(thresholds).filter(key => key.includes(":"))
+                .map(key => key.split("_").pop() + " " + thresholds[key]).join(", "),
+            testedAt: data.testedAt, message: data.message,
+            matrix: details.matrix, analysedAt: date(measured.date)
+        }, row, parameter);
+    });
+    return { [label("samples")]: samples, [label("analyses")]: analyses };
+}
+function installBotovaDataFilters(container, mixed) {
+    const source = container.qs("#array");
+    const control = container.qs("#presets");
+    if(!source || !control) return;
+    const filters = { matrix: "", judgment: false, calculated: false };
+    const query = container.qs("#q");
+    const tabs = container.qs("#tabs");
+    const selectedTab = () => tabs && tabs.getSelectedControl(1);
+    const analysesSelected = (tab = selectedTab()) => !!tab && tab.vars("key") === botovaDataLabel("analyses");
+    const testingField = sikbLocale("-botova-data.testing").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const testingQuery = new RegExp("(?:^|\\s)" + testingField + "=T([1-9]\\d{0,3}[a-z]?)(?=\\s|$)", "i");
+    source.chain("onFilterObject", function(object) {
+        if(this.inherited(arguments) === true) return true;
+        const meta = object && botovaDataRows.get(object);
+        if(!meta) return false;
+        const row = meta.row;
+        const code = testingQuery.exec(query && query.getValue() || "");
+        if(code && !row.origins.some(origin => {
+            const testing = botovaDataTestingCode(origin);
+            return testing === code[1].toUpperCase();
+        })) return true;
+        const sample = row.sample || row.sourceSample;
+        const water = BotovaTesting.isGroundwaterSample(sample);
+        return filters.matrix === "water" && !water || filters.matrix === "soil" && water ||
+            filters.judgment && !row.conclusions.length ||
+            filters.calculated && analysesSelected() && (!row.calculatedAnalyses || !row.calculatedAnalyses.length);
+    });
+    control.setVisible(true);
+    const node = control.getNode();
+    node.textContent = "";
+    const buttons = [];
+    ["soil", "water", "judgment", "calculated"].forEach(key => {
+        const button = new Button(container);
+        button.set({ classes: "alphaview-preset sikb-botova-preset", tabIndex: 0,
+            content: escapeBotovaToastText(sikbLocale("-botova-data.filter-" + key)) });
+        button.setAttributes({ type: "button", "aria-pressed": "false" });
+        const selected = () => key === "soil" || key === "water" ? filters.matrix === key : filters[key];
+        button.set("onTap", () => {
+            if(key === "soil" || key === "water") filters.matrix = selected() ? "" : key;
+            else filters[key] = !filters[key];
+            buttons.forEach(item => {
+                item.button.setSelected(item.selected());
+                item.button.getNode().setAttribute("aria-pressed", String(item.selected()));
+            });
+            const list = container.qs("#list");
+            (list ? list.getSource() : source).updateFilter();
+        });
+        buttons.push({ key: key, button: button, selected: selected });
+        // Alphaview's presets control is an Element, not a VCL Container.
+        button.setParentNode(node);
+    });
+    const syncVisibility = tab => {
+        const key = tab && tab.vars("key");
+        const visible = !mixed || key === botovaDataLabel("samples") || key === botovaDataLabel("analyses");
+        control.setVisible(visible);
+        buttons.forEach(item => item.button.setVisible(visible && (item.key !== "calculated" || analysesSelected(tab))));
+    };
+    if(tabs) tabs.override("onchange", function(tab) {
+        const result = this.inherited(arguments);
+        syncVisibility(tab);
+        return result;
+    });
+    syncVisibility(selectedTab());
+}
+function installBotovaDataRendering(container, mixed) {
+    if(container.vars("sikb.botova.dataInstalled")) return;
+    container.vars("sikb.botova.dataInstalled", true);
+    container.vars("navigation.persistentTabKeys", ["samples", "analyses"].map(botovaDataLabel));
+    if(!mixed) container.vars("presentation.singleton", "table");
+    const tabs = container.qs("#tabs");
+    if(tabs) {
+        // Bar.checkOverflow rotates controls to put the selection on the first row.
+        // These document tables keep their order and scroll horizontally instead.
+        tabs.setCss({ "": "white-space:nowrap;overflow-x:auto;overflow-y:hidden;" });
+        tabs.override("checkOverflow", function() { this.removeClass("overflowing"); });
+        if(mixed) {
+            const singleton = tabs.vars(["presentation.singleton"]);
+            const syncTabs = selected => {
+                const key = selected && selected.vars("key");
+                const samples = botovaDataLabel("samples"), analyses = botovaDataLabel("analyses");
+                tabs.vars("presentation.singleton", key === samples || key === analyses ? "table" : singleton);
+                const controls = tabs.getControls();
+                const hasXmlTabs = controls.some(tab => {
+                    const key = tab.vars("key");
+                    return key && key !== samples && key !== analyses;
+                });
+                controls.forEach(tab => tab.syncClass("sikb-botova-tab-divider",
+                    hasXmlTabs && tab.vars("key") === analyses));
+            };
+            tabs.override("onchange", function(tab) {
+                syncTabs(tab);
+                return this.inherited(arguments);
+            });
+            syncTabs(tabs.getSelectedControl(1));
+        }
+    }
+    installBotovaDataFilters(container, mixed);
+    const enhance = list => {
+        if(list.vars("sikb.botova.dataInstalled")) return;
+        list.vars("sikb.botova.dataInstalled", true);
+        list.addClass("sikb-botova-data");
+        const testingHeight = container.vars(["sikb.testing.rowHeight"]);
+        if(testingHeight) {
+            list.vars("document.data.rowHeight", testingHeight);
+            list.getNode().style.setProperty("--document-data-row-height", testingHeight + "px");
+            list.getNode().style.setProperty("--document-data-lines", testingHeight / 23);
+            list.syncClass("document-data-multiline", testingHeight > 23);
+        }
+        const rowHeight = list.getRowHeight();
+        const orderColumns = () => {
+            const source = list.getSource();
+            const attributes = source && source.getAttributeNames() || [];
+            const samples = attributes.includes(botovaDataLabel("sample")) &&
+                !attributes.includes(botovaDataLabel("analysisSample"));
+            const height = container.vars(["sikb.testing.rowHeight"]) || (samples ? 69 : rowHeight);
+            if(list.getRowHeight() !== height) list.setRowHeight(height);
+            if(!["sample", "analysisSample"].some(key => attributes.includes(sikbLocale("-botova-data." + key)))) return;
+            const sampleMeta = samples && botovaDataRows.get((source.getArray() || [])[0]);
+            const judgmentColumns = sampleMeta && sampleMeta.sampleJudgmentColumns;
+            // VCL reuses shared columns between tables and appends new ones.
+            // Restore the active projection's order after each column update.
+            attributes.forEach((attribute, index) => {
+                const column = list.getColumns().find(column => column.getAttribute() === attribute);
+                if(!column) return;
+                column.setIndex(index);
+                if(samples) configureSampleColumn(column, judgmentColumns && judgmentColumns.has(attribute));
+                if(attribute === botovaDataLabel("thresholds")) {
+                    const classes = column.getClassNameCells() || "";
+                    if(!classes.split(/\s+/).includes("details")) column.setClassNameCells(classes + " details");
+                }
+            });
+        };
+        list.override("updateColumns", function() {
+            const result = this.inherited(arguments);
+            orderColumns();
+            return result;
+        });
+        const configureSampleColumn = (column, judgment) => {
+            if(column.vars("sikb.botova.sampleColumnConfigured")) return;
+            column.vars("sikb.botova.sampleColumnConfigured", true);
+            const attribute = column.getAttribute();
+            const location = attribute === botovaDataLabel("location");
+            const smaller = judgment || ["observations", "description", "message", "package", "sampleTestedAt"]
+                .some(key => attribute === botovaDataLabel(key));
+            const multiline = smaller || attribute === botovaDataLabel("sampleMatrix");
+            // Let the ListColumn width rule size both the header and the cell.
+            const classes = new Set((column.getClassNameCells() || "").split(/\s+/).filter(Boolean));
+            classes.add("details");
+            if(location) classes.add("sikb-botova-location-cell");
+            if(multiline) classes.add("sikb-botova-scroll-cell");
+            if(smaller) classes.add("sikb-botova-small-cell");
+            column.setClassNameCells(Array.from(classes).join(" "));
+            if(judgment) {
+                const split = attribute.lastIndexOf(" [");
+                column.setContent(escapeBotovaToastText(attribute.slice(0, split)) + " <small>" +
+                    escapeBotovaToastText(attribute.slice(split + 1)) + "</small>");
+                column.setAttributes({ title: attribute });
+            }
+            if(!multiline) {
+                column.override("applyAutoWidth", function(value, width) {
+                    arguments[1] = Math.min(512, width);
+                    return this.inherited(arguments);
+                });
+                return;
+            }
+            const maxWidth = judgment ? 250 : 450;
+            column.override("setWidth", function(width) {
+                arguments[0] = Math.min(maxWidth, width);
+                return this.inherited(arguments);
+            });
+            if(column.getWidth() > maxWidth) column.setWidth(maxWidth);
+        };
+        orderColumns();
+        list.chain("onColumnRenderCell", function(cell, value, column, index, source) {
+            const object = source.getObject(index);
+            const meta = object && botovaDataRows.get(object);
+            if(!meta) return this.inherited(arguments);
+            const attribute = column.getAttribute();
+            let html;
+            if(attribute === sikbLocale("-botova-data.judgment")) {
+                html = meta.row.conclusions.map(conclusion => {
+                    const judgment = BotovaTesting.toetsoordeelOfConclusion(conclusion);
+                    const origin = (meta.row.origins || []).find(item => item.conclusion === conclusion);
+                    const code = botovaDataTestingCode(origin || { conclusion: conclusion });
+                    const label = code ? "T" + code : "";
+                    const badge = BotovaRendering.toetsoordeelBadge({ "om:result": {
+                        "imsikb0101:ClassifiedResult": { "imsikb0101:classifiedResult": {
+                            _Data: judgment ? String(judgment.ID) : ""
+                        } }
+                    } });
+                    if(!label) return badge;
+                    const hint = label + (judgment && judgment.Omschrijving ? " · " + judgment.Omschrijving : "");
+                    return badge.replace(/title='[^']*'/, "title='" + escapeBotovaToastText(hint) + "'");
+                }).join(" ");
+            } else if(attribute === sikbLocale("-botova-data.thresholds")) {
+                html = BotovaRendering.toetswaardenBadges(meta.parameterId);
+            } else if(attribute === botovaDataLabel("parameter")) {
+                let label = object[attribute] || meta.shortParameterUrn;
+                if(meta.shortParameterUrn && !/^urn:| \(urn:[\w.-]+\)$/i.test(label)) {
+                    label += ` (${meta.shortParameterUrn})`;
+                }
+                const text = escapeBotovaToastText(label);
+                html = `<b title='${text}'>${markBotovaShortUrnCodes(text)}</b>`;
+            } else if(attribute === sikbLocale("-botova-data.sample")) {
+                html = "<b>" + escapeBotovaToastText(object[attribute]) + "</b>";
+            } else if(attribute === botovaDataLabel("observations") && object[attribute]) {
+                html = renderBotovaObservations(object[attribute], meta.observationReferences);
+            } else if(object[attribute] && meta.sampleJudgmentColumns && meta.sampleJudgmentColumns.has(attribute)) {
+                const id = meta.sampleJudgmentColumns.get(attribute);
+                const text = escapeBotovaToastText(object[attribute]);
+                const label = markBotovaShortUrnCodes(text);
+                html = `<div class='sikb-botova-judgment-value toetswaarde toetsoordeel-${id}' title='${text}'>${label}</div>`;
+            }
+            if(html === undefined) return this.inherited(arguments);
+            cell.innerHTML = html;
+            // The list measures text only; reserve room for each badge's border and padding.
+            const badgeSpace = attribute === sikbLocale("-botova-data.judgment") ?
+                " WW".repeat(meta.row.conclusions.length) : "";
+            column.autoWidth(cell.textContent + badgeSpace, cell);
+            return false;
+        });
+    };
+    container.override("insertComponent", function(component) {
+        const result = this.inherited(arguments);
+        if(typeof component.getColumns === "function") Promise.resolve().then(() => {
+            if(component._owner === container) enhance(component);
+        });
+        return result;
+    });
+    container.qsa("vcl/ui/List").forEach(enhance);
+}
+function botovaFieldworkResource(node) {
+    const control = node && node.getVar instanceof Function && node.getVar("control");
+    const params = control && control.getFormParamsValue instanceof Function && control.getFormParamsValue();
+    const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
+        node && node.getVar instanceof Function && node.getVar("resource") ||
+        params && params.resource || null;
+    if(resource) return resource;
+    const instance = params && params.instance || node && node.vars instanceof Function && node.vars(["instance"]);
+    const id = instance && (instance.getKey instanceof Function ? instance.getKey() : instance.id);
+    if(id === undefined || id === null || id === "") return null;
+    const name = instance.naam || instance.omschrijving || String(id);
+    const uri = typeof id === "string" && (/^(?:\.|\/)/.test(id) || id.includes("://")) ? id :
+        "veldoffice://onderzoek/document/" + id + "/" + name;
+    return { uri: uri, name: name };
+}
+async function loadBotovaFieldworkSource(node, resource) {
+    const form = documentRootForNode(node);
+    const ready = form && form.vars instanceof Function && form.vars("parser-document-ready");
+    if(ready) {
+        await ready;
+        const result = form.vars(["parser-document-result"]);
+        if(result) return result;
+    }
+    resource = resource || botovaFieldworkResource(node);
+    if(!resource) return null;
+    const content = async value => {
+        if(!value) return null;
+        if(typeof value === "string") return value;
+        if(typeof value.text === "string") return value.text;
+        const nested = js.get("contents.0.0.content", value);
+        if(typeof nested === "string") return nested;
+        let bytes = value instanceof ArrayBuffer || ArrayBuffer.isView(value) ? value :
+            nested || value.content || value.arrayBuffer;
+        if(value.async instanceof Function) bytes = await value.async("arraybuffer");
+        else if(value.arrayBuffer instanceof Function) bytes = await value.arrayBuffer();
+        else if(value.getContent instanceof Function) bytes = await value.getContent();
+        if(typeof bytes === "string") return bytes;
+        if(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) {
+            try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+            catch(error) { return new TextDecoder("windows-1252").decode(bytes); }
+        }
+        return null;
+    };
+    let text = await content(resource);
+    if(!text && resource.uri) text = await content(await req("devtools/Resources").get(resource.uri));
+    if(!text) return null;
+    return parseSikbDocument(text, { naam: resource.name || "document.xml" }, { resource: resource });
+}
+function botovaDataFiles(parent) {
+    reconcileBotovaTestingRuns(parent);
+    return (botovaTestingRuns.get(parent) || []).flatMap(run => run.files
+        .filter(file => botovaFileKind(file) === "result").map(file => ({ file, code: run.toets })));
+}
+function loadBotovaDataFiles(files, cache) {
+    return Promise.all(files.map(async ({ file, code }) => {
+        if(cache.has(file)) return cache.get(file);
+        // Fresh responses already contain XML; their child nodes may still be opening.
+        const node = file.text ? null : await file.node;
+        const resource = node && node.vars && node.vars(["resource"]) || node && node.resource || {};
+        const text = file.text || resource.text || node && node.text;
+        const result = text ? BotovaStreamResult.collect(text).xml : await loadBotovaFieldworkSource(node);
+        if(!result) throw new Error(sikbLocale("-botova-data.unavailable"));
+        const doc = { uri: file.uri, code: code, result: result };
+        cache.set(file, doc);
+        return doc;
+    }));
+}
+function setSikbTestingView(root, tables) {
+    const tab = root.qs("#tab-sikb-testing");
+    if(!tab) return;
+    const view = root.qs("#sikb-testing-view");
+    const selectData = !tables && tab.getVisible() && tab.isSelected();
+    tab.setVisible(!!tables);
+    view.vars("sel", tables ? [tables] : []);
+    const reflect = view.qs("#reflect");
+    if(tables && reflect) reflect.execute(view.vars("sel"));
+    if(selectData) root.qs("#tab-data").setSelected(true);
+}
+function initializeSikbTestingView(view, container) {
+    view.vars("sikb.testing.container", container);
+    container.vars("sikb.testing.rowHeight", view.vars(["sikb.testing.rowHeight"]));
+    const tabs = container.qs("#tabs");
+    tabs.set({ classes: "white-blue", index: 0 });
+    container.qs("#bar").set("parent", container.qs("#list"));
+    container.qs("#q").setPlaceholder("Filteren (⌘/)");
+    installBotovaDataRendering(container);
+
+    // Alphaview keeps an aggregate tab internally for subsequent refreshes.
+    const hideTotal = tab => {
+        if(tab.vars("totalTab") !== true) return;
+        tab.setGroupIndex(-1);
+        tab.override("setVisible", function(visible) {
+            arguments[0] = false;
+            return this.inherited(arguments);
+        });
+        tab.hide();
+    };
+    tabs.getControls().forEach(hideTotal);
+    tabs.override("insertControl", function(tab) {
+        hideTotal(tab);
+        return this.inherited(arguments);
+    });
+    container.qs("#refresh").override("on", function(evt) {
+        if(!evt || !evt.altKey) arguments[0] = view.vars("sel");
+        return this.inherited(arguments);
+    });
+    if(view.vars("sel").length) container.qs("#reflect").execute(view.vars("sel"));
+}
+function enhanceBotovaInputData(root, available) {
+    const resource = root.vars(["resource"]) || {};
+    if(!isBotovaInputResource(resource, documentNameFor(root))) return;
+    const alphaview = root.qs("#alphaview");
+    if(!alphaview) return;
+    const existing = root.vars("sikb.botova.refreshData");
+    if(existing) return existing(available);
+    const cache = new WeakMap();
+    let revision = 0;
+    let previousFiles = [];
+    let previousResult;
+    let previousView;
+    let previousSourceResult;
+    let previousFieldworkContext;
+    let parentHint;
+    let detachedSource;
+    const refresh = async available => {
+        if(available && available.parent) {
+            parentHint = available.parent;
+            // Source and input facets can have separate module instances. Retain the
+            // incoming runs before a Data/show/refresh event consults this instance.
+            if(available.runs) botovaTestingRuns.set(parentHint, available.runs);
+        }
+        const parent = nodeForComponent(root) || parentHint;
+        const result = root.vars(["parser-document-result"]);
+        const setDataView = root.vars("document.setDataView");
+        if(!parent || !result || typeof setDataView !== "function") return;
+        const sourceNode = parent.getParent && parent.getParent();
+        const original = documentRootForNode(sourceNode);
+        const sourceResource = botovaFieldworkResource(sourceNode);
+        const sourceSnapshot = sourceResource && { uri: sourceResource.uri, name: sourceResource.name,
+            text: sourceResource.text, contents: sourceResource.contents, content: sourceResource.content,
+            arrayBuffer: sourceResource.arrayBuffer, getContent: sourceResource.getContent, async: sourceResource.async };
+        const sameSource = detachedSource && detachedSource.node === sourceNode &&
+            sourceSnapshot &&
+            Object.keys(sourceSnapshot).every(key => detachedSource.snapshot[key] === sourceSnapshot[key]);
+        let sourceResult = original && original.vars(["parser-document-result"]) ||
+            sameSource && detachedSource.result;
+        const files = botovaDataFiles(parent);
+        if(!files.length) {
+            revision++;
+            if(previousFieldworkContext) SikbProfiles.unlinkFieldworkTesting(previousFieldworkContext, previousResult);
+            previousFieldworkContext = null;
+            previousFiles = [];
+            setSikbTestingView(root, null);
+            return;
+        }
+        if(!(available && available.force) &&
+            result === previousResult && result.view === previousView && sourceResult === previousSourceResult &&
+            files.length === previousFiles.length &&
+            files.every((entry, index) => entry.file === previousFiles[index])) return;
+        const token = ++revision;
+        const docs = await loadBotovaDataFiles(files, cache);
+        if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+        if(!sourceResult && sourceNode) {
+            try {
+                sourceResult = await loadBotovaFieldworkSource(sourceNode, sourceResource);
+            } catch(error) {
+                if(error.name === "AbortError") throw error;
+                if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+                root.print(sikbLocale("-botova-data.fieldwork-unavailable"), error);
+            }
+            if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+            const currentSource = botovaFieldworkResource(sourceNode);
+            if(!!sourceResource !== !!currentSource || sourceResource &&
+                Object.keys(sourceSnapshot).some(key => currentSource[key] !== sourceSnapshot[key])) {
+                return refresh(available);
+            }
+            const loadedSource = documentRootForNode(sourceNode);
+            sourceResult = loadedSource && loadedSource.vars(["parser-document-result"]) || sourceResult;
+            if(sourceResult && sourceResource) detachedSource = { node: sourceNode, resource: sourceResource,
+                snapshot: sourceSnapshot, result: sourceResult };
+        }
+        if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+        const context = createSikbPreviewContext(sourceResult || result);
+        requestSampleTestingVersionedLookup(context, () => {
+            if(!root._destroyed) update({ force: true });
+        });
+        if(previousFieldworkContext && (!context || previousFieldworkContext.xml !== context.xml || previousResult !== result)) {
+            SikbProfiles.unlinkFieldworkTesting(previousFieldworkContext, previousResult);
+        }
+        const view = botovaDataView(SikbAnalysisReport.buildTableReport(result, docs), context, result);
+        const list = alphaview.qs("#list");
+        if(list) installBotovaDataRendering(list.getOwner());
+        setSikbTestingView(root, view);
+        await setDataView(view);
+        if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+        previousFiles = files.map(entry => entry.file);
+        previousResult = result;
+        previousView = view;
+        previousSourceResult = sourceResult;
+        previousFieldworkContext = context;
+    };
+    const update = available => {
+        const pending = refresh(available).catch(error => root.print(sikbLocale("-botova-data.error"), error));
+        root.vars("sikb.botova.dataRefreshPending", pending);
+        return pending;
+    };
+    root.vars("sikb.botova.refreshData", update);
+    const connect = container => {
+        const action = container.qs("#refresh");
+        if(action && !action.vars("sikb.botova.refreshInstalled")) {
+            action.vars("sikb.botova.refreshInstalled", true);
+            action.override("on", function() {
+                const result = this.inherited(arguments);
+                return Promise.resolve(result).then(() => update({ force: true }));
+            });
+        }
+    };
+    const list = alphaview.qs("#list");
+    if(list) connect(list.getOwner());
+    else alphaview.once("container-ready", container => {
+        connect(container);
+        // Pending raw reflection and late container creation must also get the
+        // latest result view, even if the document projection was already cached.
+        update({ force: true });
+    });
+    return update(available);
+}
+function enhanceSikbBotovaData(root, available) {
+    const resource = root.vars(["resource"]) || {};
+    const name = documentNameFor(root);
+    if(isBotovaInputResource(resource, name)) return enhanceBotovaInputData(root, available);
+    const alphaview = root.qs("#alphaview");
+    if(!alphaview) return;
+    const existing = root.vars("sikb.botova.refreshAdditionalData");
+    if(existing) return existing(available);
+
+    const cache = new WeakMap();
+    let revision = 0, previousResult, nativeView, appliedView, previousInput, previousFiles = [];
+    const connect = container => {
+        installBotovaDataRendering(container, true);
+        const action = container.qs("#refresh");
+        if(action && !action.vars("sikb.botova.refreshInstalled")) {
+            action.vars("sikb.botova.refreshInstalled", true);
+            action.override("on", function() {
+                const result = this.inherited(arguments);
+                return Promise.resolve(result).then(() => update({ reflect: true }));
+            });
+        }
+    };
+    const refresh = async available => {
+        if(available && available.runs) botovaTestingRuns.set(available.parent, available.runs);
+        const result = root.vars(["parser-document-result"]);
+        const setDataView = root.vars("document.setDataView");
+        const token = ++revision;
+        if(!isSikbResult(result) || String(result.type || "").startsWith("sikb/validatieresultaat/") ||
+            typeof setDataView !== "function") {
+            setSikbTestingView(root, null);
+            return;
+        }
+        const standalone = isSikbTestingResult(result);
+        const inputs = standalone ? [] : sikbTestingInputNodes(nodeForComponent(root)).reverse();
+        let input, files = [];
+        for(const candidate of inputs) {
+            files = botovaDataFiles(candidate);
+            if(files.length) {
+                input = candidate;
+                break;
+            }
+        }
+        const sameView = result === previousResult && result.view === appliedView;
+        if(!(available && available.force) && sameView && input === previousInput && files.length === previousFiles.length &&
+            files.every((entry, index) => entry.file === previousFiles[index])) {
+            if(available && available.reflect) await setDataView(appliedView);
+            return;
+        }
+        if(!standalone && !input) {
+            let reflection;
+            if(sameView) {
+                appliedView = nativeView;
+                previousInput = undefined;
+                previousFiles = [];
+                reflection = setDataView(nativeView);
+            }
+            setSikbTestingView(root, null);
+            return reflection;
+        }
+        const match = /(?:^|\b)T\.?([1-9]\d{0,3}[a-z]?)(?=[\s.\-_]|$)/i.exec(resource.name || name);
+        const [prepared, docs] = standalone ?
+            [result, [{ result: result, code: match && match[1] }]] :
+            await Promise.all([loadBotovaFieldworkSource(input), loadBotovaDataFiles(files, cache)]);
+        if(token !== revision || root._destroyed || root.vars(["parser-document-result"]) !== result) return;
+        if(!prepared) throw new Error(sikbLocale("-botova-data.unavailable"));
+
+        if(!sameView) nativeView = result.view !== undefined ? result.view : result.root;
+        const report = SikbAnalysisReport.buildTableReport(prepared, docs);
+        if(standalone) {
+            const analysisSamples = report.sampleRows.filter(row => SikbSampleReport.isAnalysisSample(row.sourceSample));
+            if(analysisSamples.length) report.sampleRows = analysisSamples;
+        }
+        const context = createSikbPreviewContext(result);
+        requestSampleTestingVersionedLookup(context, () => {
+            if(!root._destroyed) update({ force: true });
+        });
+        const view = botovaDataView(report, context);
+        const nativeTables = Array.isArray(nativeView) ? { data: nativeView } : nativeView;
+        appliedView = Object.assign({}, view, nativeTables);
+        previousResult = result;
+        previousInput = input;
+        previousFiles = files.map(entry => entry.file);
+
+        const list = alphaview.qs("#list");
+        if(list) connect(list.getOwner());
+        else if(!alphaview.vars("sikb.botova.dataPending")) {
+            alphaview.vars("sikb.botova.dataPending", true);
+            alphaview.once("container-ready", connect);
+        }
+        setSikbTestingView(root, view);
+        await setDataView(appliedView);
+    };
+    const update = available => {
+        const pending = refresh(available).catch(error => root.print(sikbLocale("-botova-data.error"), error));
+        root.vars("sikb.botova.dataRefreshPending", pending);
+        return pending;
+    };
+    root.vars("sikb.botova.refreshAdditionalData", update);
+    return update(available);
+}
 function enhanceSikbValidationData(root) {
     const result = root.vars(["parser-document-result"]) || {};
     if(!String(result.type || "").startsWith("sikb/validatieresultaat/")) return;
     const alphaview = root.qs("#alphaview");
     if(!alphaview) return;
     const isMessageType = column => sikbSummaryLocalName(column.getAttribute()) === "messagetype";
-    const attach = container => {
-        const list = container.qs("#list");
+    const enhanceList = list => {
         if(!list || list.vars(["sikb.validation.enhanced"])) return;
         list.vars("sikb.validation.enhanced", true);
+        list.addClass("sikb-validation-data");
         const configureColumn = column => {
             if(isMessageType(column)) column.setIndex(0);
-            if(sikbSummaryLocalName(column.getAttribute()) === "message") {
+            if(sikbSummaryLocalName(column.getAttribute()) === "message" &&
+                !column.vars(["sikb.validation.messageEnhanced"])) {
+                column.vars("sikb.validation.messageEnhanced", true);
                 MessageColumn.apply(column, column, null, [], []);
+                // Explicitly sized messages must bypass Alphaview's generic cell width cap.
+                const cellClasses = column.getClassNameCells().split(/\s+/).filter(Boolean);
+                if(cellClasses.indexOf("details") === -1) cellClasses.push("details");
+                column.setClassNameCells(cellClasses.join(" "));
+                column.chain("onRenderCell", function(cell) {
+                    const rendered = this.inherited(arguments);
+                    const content = cell.querySelector(".Column-message-content");
+                    if(content) content.innerHTML = sikbValidationMessageHtml(content.textContent);
+                    return rendered;
+                });
             }
         };
         const onColumnInit = list.vars(["autoColumns.onColumnInit"]);
@@ -4397,7 +5555,24 @@ function enhanceSikbValidationData(root) {
         });
         if(list.render_ instanceof Function) list.render_(true);
     };
-    if(alphaview.qs("#list")) attach(alphaview);
+    const attach = container => {
+        if(container.vars(["sikb.validation.containerEnhanced"])) return;
+        container.vars("sikb.validation.containerEnhanced", true);
+        installSikbValidationSourceLinks(root, container);
+        // Alphaview creates fresh lists when navigating into Messages.
+        container.override("insertComponent", function(component) {
+            const inserted = this.inherited(arguments);
+            if(typeof component.getColumns === "function") {
+                Promise.resolve().then(() => {
+                    if(component._owner === container) enhanceList(component);
+                });
+            }
+            return inserted;
+        });
+        container.qsa("vcl/ui/List").forEach(enhanceList);
+    };
+    const list = alphaview.qs("#list");
+    if(list) attach(list.getOwner());
     else alphaview.once("container-ready", attach);
 }
 function sikbValidationMessageText(message) {
@@ -4946,12 +6121,37 @@ function invalidateSikbSourceIdentity(context) {
     ace && ace.vars("sikb.guid-local-range", null);
     ace && ace.vars("sikb.feature-member-range", null);
 }
+async function nestedSikbValidationSource(root) {
+    const resultNode = nodeForComponent(root);
+    let node = root.vars(["sikb.validation.sourceNode"]) ||
+        resultNode && resultNode.getParent && resultNode.getParent();
+    while(node) {
+        const parsed = await parsedSikbDocumentForNodeReady(node);
+        const type = String(parsed && parsed.result.type || "");
+        if(parsed && type.indexOf("/validatieresultaat/") === -1 &&
+            type !== "sikb/log-toetsingsresultaat" && !isSikbTestingResult(parsed.result)) {
+            return { node: node, form: parsed.root };
+        }
+        node = node.getParent && node.getParent();
+    }
+    return null;
+}
 function openSikbValidationSource(root, line, column, search) {
+    const embedded = root.vars(["document.validationSource"]);
+    if(embedded && embedded.form) return navigateSikbValidationSource(embedded.node, embedded.form, line, column, search);
     const sourceNode = root.vars(["sikb.validation.sourceNode"]);
     const sourceForm = root.vars(["sikb.validation.sourceForm"]) ||
         sourceNode && sourceNode.getForm && sourceNode.getForm();
-    if(!sourceForm) return false;
-
+    if(sourceForm) return navigateSikbValidationSource(sourceNode, sourceForm, line, column, search);
+    return nestedSikbValidationSource(root).then(source => source ?
+        navigateSikbValidationSource(source.node, source.form, line, column, search) : false
+    ).catch(error => {
+        root.print("SIKB-validatiebron openen mislukt", error);
+        root.app().toast({ content: "Het bovenliggende SIKB-document kon niet worden geopend." });
+        return false;
+    });
+}
+function navigateSikbValidationSource(sourceNode, sourceForm, line, column, search) {
     let parent = sourceNode && sourceNode._parent;
     while(parent) {
         if(parent.setExpanded instanceof Function) parent.setExpanded(true);
@@ -4997,15 +6197,17 @@ function openSikbValidationSource(root, line, column, search) {
 }
 function installSikbValidationSourceLinks(root, preview) {
     const node = preview && preview.getNode && preview.getNode();
-    if(!node || root.vars(["sikb.validation.sourceLinksInstalled"])) return;
-    root.vars("sikb.validation.sourceLinksInstalled", true);
+    if(!node || node._sikbValidationSourceLinksInstalled) return;
+    node._sikbValidationSourceLinksInstalled = true;
     node.addEventListener("click", evt => {
         let target = evt.target;
-        while(target && !(target.classList && target.classList.contains("sikb-validation-source-link"))) {
+        while(target && target !== node && !(target.classList &&
+            target.classList.contains("sikb-validation-source-link"))) {
             target = target.parentNode;
         }
-        if(!target) return;
+        if(!target || target === node) return;
         evt.preventDefault();
+        evt.stopPropagation();
         const message = target.getAttribute("data-message");
         if(message) {
             const toast = root.app().toast({
@@ -5381,7 +6583,7 @@ function sikbMapLayerKeysForMode(info, mode) {
 function activateSikbMapSection(action, OL) {
     const home = action.up("Home<>:root") || OL && OL.up && OL.up("Home<>:root") ||
         action.app().qs("Home<Onderzoek>:root") || action.app().qs("Home<>:root");
-    const node = home && home.qs && home.qs("#node_geoview");
+    const node = (action.vars(["mapWorkspace"]) || {}).home || home && home.qs && home.qs("#node_geoview");
     const tree = home && home.qs && home.qs("#tree");
     if(node) {
         node.makeVisible && node.makeVisible();
@@ -5393,6 +6595,26 @@ function activateSikbMapSection(action, OL) {
 function testingLayerKeyForDocs(layerInfo, testDocs, signature) {
     const suffix = signature ? "/" + String(signature).replace(/[^A-Za-z0-9_.+-]/g, "-") : "";
     return layerKeyForInfo(layerInfo) + "/toetsing" + suffix;
+}
+function testingLayerKeyForInput(root, baseKey, inputUri, signature) {
+    if(!inputUri || !root) return baseKey;
+    let ownKey = null, occupied = false;
+    const visit = node => {
+        if(!node) return;
+        const config = node.vars instanceof Function && node.vars("layer");
+        const key = config && (config.persistKey || config.key);
+        const workspace = config && config.workspace;
+        if(key === baseKey) occupied = true;
+        if(key && workspace && workspace.botovaInputUri === inputUri &&
+            workspace.botovaSignature === signature) ownKey = key;
+        (node.getControls instanceof Function && node.getControls() || []).forEach(visit);
+    };
+    visit(root);
+    if(ownKey) return ownKey;
+    if(!occupied) return baseKey;
+    const marker = baseKey.lastIndexOf("/toetsing/");
+    return marker === -1 ? baseKey : baseKey.slice(0, marker) + "/toetsing-input/" +
+        encodeURIComponent(inputUri) + baseKey.slice(marker + "/toetsing".length);
 }
 function addFeatureLayerToMap(OL, info, name, key, features, style, legend) {
     return addFeatureLayersToMap(OL, info, [{
@@ -6030,7 +7252,7 @@ function findSikbLayerNodeByKey(parent, key) {
     return found;
 }
 function sikbLayerCountHtml(count) {
-    return count > 0 ? js.sf(" <a href='#'>(%d)</a>", count) : js.sf(" <span class='disabled count'>(%d)</span>", count || 0);
+    return count > 0 ? js.sf(" <a href='#' class='legend-count' style='font-size:0.8em'>(%d)</a>", count) : js.sf(" <span class='disabled count legend-count'>(%d)</span>", count || 0);
 }
 function renameSikbTestingLayerNode(parent, key, name, count) {
     const node = findSikbLayerNodeByKey(parent, key);
@@ -6076,21 +7298,32 @@ function parsedSikbDocumentForRoot(root) {
 function parsedSikbDocumentForNode(node) {
     return parsedSikbDocumentForRoot(documentRootForNode(node));
 }
-async function parsedSikbDocumentForNodeReady(node) {
+async function parsedSikbDocumentForNodeReady(node, options = {}) {
     const parsed = parsedSikbDocumentForNode(node);
     if(parsed || !node) return parsed;
-    const control = node.vars instanceof Function && node.vars("control") ||
-        node.getVar instanceof Function && node.getVar("control");
-    if(!control) return null;
-    if(control.forceLoad instanceof Function) await Promise.resolve(control.forceLoad());
-    let form = control.getForm instanceof Function && control.getForm() || control._form;
-    for(let attempt = 0; !form && attempt < 400; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 25));
-        form = control.getForm instanceof Function && control.getForm() || control._form;
+    if(options.loadingScope === "local" && node.vars instanceof Function) {
+        node.vars("document.loading.scope", "local");
+        const resource = node.vars("resource");
+        if(resource) resource.loadingScope = "local";
     }
-    if(form && form.vars instanceof Function) {
-        const ready = form.vars("parser-document-ready");
-        if(ready) await ready;
+    const control = node.vars instanceof Function && node.vars("control") ||
+        node.getVar instanceof Function && node.getVar("control") ||
+        node.apply instanceof Function && node.apply("vcl/ui/Node.getControl", [node.scope()]);
+    if(!control) return null;
+    if(options.loadingScope === "local" && control.vars instanceof Function) {
+        control.vars("document.loading.scope", "local");
+    }
+    if(control.forceLoad instanceof Function) await Promise.resolve(control.forceLoad());
+    for(let attempt = 0; attempt < 400; attempt++) {
+        const form = control.getForm instanceof Function && control.getForm() || control._form;
+        const ready = form && form.vars instanceof Function && form.vars("parser-document-ready");
+        if(ready) {
+            await ready;
+            return parsedSikbDocumentForNode(node);
+        }
+        const result = parsedSikbDocumentForNode(node);
+        if(result) return result;
+        await new Promise(resolve => setTimeout(resolve, 25));
     }
     return parsedSikbDocumentForNode(node);
 }
@@ -6099,7 +7332,7 @@ function parsedSikbDocumentsFor(action) {
     const roots = (action.app().qsa("Tabs<Document>:root") || []).concat(currentRoot ? [currentRoot] : []).filter(Boolean).filter((root, index, arr) => arr.indexOf(root) === index);
     return roots.map(parsedSikbDocumentForRoot).filter(Boolean);
 }
-async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
+async function addSikbTestingLayersToMap(OL, action, currentResult, info, options = {}) {
     const started = Date.now();
     const timing = {};
     const layerNeeded = OL && OL.qs && OL.qs("#ol-layer-needed");
@@ -6110,7 +7343,10 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
     const currentNode = nodeForComponent(action);
     const parentNode = currentNode && currentNode.getParent && currentNode.getParent();
     const grandparentNode = parentNode && parentNode.getParent && parentNode.getParent();
-    const docs = parsedSikbDocumentsFor(action);
+    const docs = parsedSikbDocumentsFor(action).slice();
+    (options.testingDocuments || []).filter(Boolean).forEach(doc => {
+        if(!docs.some(existing => existing.node === doc.node)) docs.push(doc);
+    });
     timing.documents = Date.now() - started;
     const currentDoc = docs.filter(doc => doc.root === currentRoot)[0] || {
         root: currentRoot,
@@ -6120,10 +7356,12 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
     };
     const currentIsTesting = isSikbTestingResult(currentDoc.result);
     const parentDoc = currentIsTesting ? parsedSikbDocumentForNode(parentNode) : null;
-    const sourceAncestorDoc = await parsedSikbDocumentForNodeReady(currentIsTesting ? grandparentNode : parentNode);
+    const sourceAncestorDoc = options.sourceDocument || await parsedSikbDocumentForNodeReady(
+        currentIsTesting ? grandparentNode : parentNode, { loadingScope: "local" });
     const childDocs = currentNode ? docs.filter(doc => doc.node && doc.node !== currentNode && nodeContains(currentNode, doc.node)) : [];
     const siblingTestDocs = currentIsTesting && parentNode ? docs.filter(doc => doc.node && nodeContains(parentNode, doc.node) && isSikbTestingResult(doc.result)) : [];
-    let testDocs = currentIsTesting ? (siblingTestDocs.length ? siblingTestDocs : [currentDoc]) : childDocs.filter(doc => isSikbTestingResult(doc.result));
+    let testDocs = options.exactTestingDocuments ? options.testingDocuments :
+        currentIsTesting ? (siblingTestDocs.length ? siblingTestDocs : [currentDoc]) : childDocs.filter(doc => isSikbTestingResult(doc.result));
     let sourceDocs = currentIsTesting ? [sourceAncestorDoc].filter(Boolean) :
         [sourceAncestorDoc || currentDoc].filter(doc => doc && !isSikbTestingResult(doc.result));
     let layerInfo = sourceDocs[0] && sourceDocs[0].info || info;
@@ -6131,7 +7369,7 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
     timing.links = Date.now() - started - timing.documents;
     let items = SikbTestingLayers.matchTestingItems(testDocs, sourceDocs);
     timing.matches = Date.now() - started - timing.documents - timing.links;
-    if (!items.length && !sourceAncestorDoc && !parentDoc && (!currentIsTesting || !grandparentNode)) {
+    if (!items.length && !options.exactTestingDocuments && !sourceAncestorDoc && !parentDoc && (!currentIsTesting || !grandparentNode)) {
         testDocs = currentIsTesting ? [currentDoc] : docs.filter(doc => isSikbTestingResult(doc.result));
         sourceDocs = currentIsTesting ? docs.filter(doc => !isSikbTestingResult(doc.result)) : [currentDoc].filter(doc => !isSikbTestingResult(doc.result));
         if (currentIsTesting && sourceDocs[0]) {
@@ -6140,7 +7378,10 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
         linkStats = linkSikbTestingDocsForMap(action, testDocs);
         items = SikbTestingLayers.matchTestingItems(testDocs, sourceDocs);
     }
-    if (!items.length) return { count: 0, info: layerInfo };
+    const unmatchedDocuments = options.exactTestingDocuments ? testDocs.filter(doc =>
+        !items.some(item => item.testingEntry && item.testingEntry.document === doc)) : [];
+    if (!items.length) return options.exactTestingDocuments ?
+        { count: 0, info: layerInfo, unmatchedDocuments } : { count: 0, info: layerInfo };
     await yieldSikbPreviewPaint();
     const depthStats = enrichSikbTestingItemsWithParentDepthGroups(items, sourceDocs);
     const labelStats = prepareSikbTestingAnalysisLabels(items);
@@ -6157,13 +7398,45 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
     await yieldSikbPreviewPaint();
     timing.grouping = Date.now() - started - timing.documents - timing.links - timing.matches - timing.enrichment;
 
-    const parent = findDocumentLayerNode(OL, layerInfo);
-    const root = parent || (OL.udown && (OL.udown("#root-features") || OL.udown("#root-layers")));
+    const inputDoc = currentIsTesting ? parentDoc : currentDoc;
+    const inputNode = options.inputNode || (currentIsTesting ? parentNode : currentNode);
+    const inputResource = inputNode && inputNode.vars instanceof Function && inputNode.vars(["resource"]) ||
+        inputNode && inputNode.getVar instanceof Function && inputNode.getVar("resource");
+    const inputUri = inputResource && inputResource.uri || inputDoc && inputDoc.info && inputDoc.info.uri;
     const added = sikbTestingItemGroupsBySignature(items).reduce((added, group) => {
-        const key = testingLayerKeyForDocs(layerInfo, testDocs, group.signature);
+        const parent = findDocumentLayerNode(OL, layerInfo);
+        const root = parent || (OL.udown && (OL.udown("#root-features") || OL.udown("#root-layers")));
+        if(options.botovaMapSignatures && options.botovaMapSignatures.indexOf(group.signature) === -1) return added;
+        if(options.botovaMapToets && group.signature.toUpperCase().split("+").indexOf(
+            "T" + String(options.botovaMapToets).replace(/^T/i, "").toUpperCase()) === -1) return added;
+        const key = testingLayerKeyForInput(root,
+            testingLayerKeyForDocs(layerInfo, testDocs, group.signature), inputUri, group.signature);
+        const previous = findSikbLayerNodeByKey(root, key);
+        const previousConfig = previous && previous.vars && previous.vars("layer");
+        const previousUris = previousConfig && previousConfig.workspace && previousConfig.workspace.documentUris || [];
+        const resultUris = previous ? Array.from(new Set(group.items.map(item => {
+            const document = item && item.testingEntry && item.testingEntry.document || {};
+            return document.info && (document.info.uri || document.info.id) || botovaChildUri(document.node);
+        }).filter(Boolean))).sort() : [];
+        if(previous && resultUris.length && resultUris.join("\n") === previousUris.slice().sort().join("\n")) {
+            return added + (previousConfig.count || 0);
+        }
+        const wasChecked = previousConfig && previousConfig.checked !== false;
+        const wasExpanded = previous && (previous.isExpanded instanceof Function ? previous.isExpanded() : previous._expanded);
+        if(previous) {
+            const previousLayer = previous.vars("ol");
+            if(previousLayer && map.getLayers && map.getLayers().getArray().indexOf(previousLayer) !== -1)
+                map.getLayers().remove(previousLayer);
+            previous.destroy();
+        }
         const count = SikbTestingLayers.addToMap(OL, layerInfo, group.items, {
+            checked: previous ? wasChecked : undefined,
+            expanded: previous ? wasExpanded : undefined,
             parent: parent,
-            key: key
+            key: key,
+            restored: options.restored === true,
+            botovaInputUri: inputUri,
+            botovaSignature: group.signature
         });
         renameSikbTestingLayerNode(root, key, group.name, count);
         return added + count;
@@ -6172,7 +7445,9 @@ async function addSikbTestingLayersToMap(OL, action, currentResult, info) {
     timing.layers = Date.now() - started - timing.documents - timing.links - timing.matches - timing.enrichment - timing.grouping;
     timing.total = Date.now() - started;
     if(action.print instanceof Function) action.print("SIKB toetsing kaarttijd", timing);
-    return { count: added, info: layerInfo };
+    const outcome = { count: added, info: layerInfo };
+    if(options.exactTestingDocuments) outcome.unmatchedDocuments = unmatchedDocuments;
+    return outcome;
 }
 /* Facet activation and action dispatch */
 function sikbVersionNumberOf(value) {
@@ -6234,10 +7509,13 @@ function sikbMapMenuVisibility(result, context) {
 }
 function syncSikbMapMenu(action, result, context) {
     const visible = sikbMapMenuVisibility(result, context);
+    const node = nodeForComponent(action);
+    rememberSikbTestingNode(node, visible.testing);
     Object.keys(visible).forEach(name => {
         action.ud("#show-sikb-" + name + "-on-map").setVisible(visible[name]);
     });
-    action.ud("#show-sikb-document-on-map-seperator").setVisible(visible.document);
+    action.ud("#show-sikb-document-on-map-seperator").setVisible(visible.document &&
+        Object.keys(visible).some(name => name !== "document" && name !== "testing" && visible[name]));
     action.ud("#show-sikb-testing-on-map-seperator").setVisible(visible.testing);
     return visible;
 }
@@ -6249,160 +7527,8 @@ function enableSikbFollowEditorByDefault(root, ordinarySikb, isValidationResult,
 		!(root.vars(["document.focusPreviewIdentity"]) instanceof Function)) return false;
 	return root.vars(["document.sourceIdentity.setFollow"])(root, true, false);
 }
-function sikbSummaryLabel(key) {
-    return sikbLocale("-summary." + key);
-}
 function sikbSummaryLocalName(value) {
     return stripSikbXmlNamespacePrefix(value).split(":").pop().toLowerCase();
-}
-function sikbSummaryCollection(view, names) {
-    const wanted = names.reduce((map, name) => {
-        map[String(name).toLowerCase()] = true;
-        return map;
-    }, {});
-    return Object.keys(view || {}).reduce((values, key) => {
-        const local = sikbSummaryLocalName(key);
-        const value = view[key];
-        if(!wanted[local]) return values;
-        return values.concat(value instanceof Array ? value : Array.as(value));
-    }, []);
-}
-function sikbSummaryNamedObjects(obj, names, values, seen) {
-    const wanted = names.reduce((map, name) => {
-        map[String(name).toLowerCase()] = true;
-        return map;
-    }, {});
-    values = values || [];
-    seen = seen || [];
-    const visit = value => {
-        if(value instanceof Array) {
-            value.forEach(visit);
-        } else if(value && typeof value === "object") {
-            if(seen.indexOf(value) !== -1) return;
-            seen.push(value);
-            Object.keys(value).forEach(key => {
-                const child = value[key];
-                if(wanted[sikbSummaryLocalName(key)]) {
-                    Array.as(child).forEach(item => pushLegacyObject(values, item));
-                }
-                visit(child);
-            });
-        }
-    };
-    visit(obj);
-    return values;
-}
-function cachedSikbSummaryObjectContext(result, context) {
-    if(context.isLegacySikb || context.isValidationResult) return null;
-    const model = result && result.sikbModel;
-    return result && result.sikbObjectContext || model && model.objectContext || null;
-}
-function sikbSummaryModernObjects(result, context, view) {
-    const projects = sikbSummaryCollection(view, ["project", "projects"]);
-    const boreholes = sikbSummaryCollection(view, ["borehole", "boreholes"]);
-    const layers = sikbSummaryCollection(view, ["layer", "layers"]);
-    const characteristics = sikbSummaryCollection(view, ["characteristic", "characteristics"]);
-    const samples = sikbSummaryCollection(view, ["sample", "samples"]);
-    const analyses = sikbSummaryCollection(view, ["analysis", "analyses"]);
-    const needsFallback = !projects.length || !boreholes.length || !layers.length ||
-        !characteristics.length || !samples.length || !analyses.length;
-    const objectContext = needsFallback ? cachedSikbSummaryObjectContext(result, context) : null;
-    const objects = objectContext && objectContext.objects || {};
-    return {
-        projects: projects.length ? projects : (objects.projects || []),
-        boreholes: boreholes.length ? boreholes : (objects.boreholes || []),
-        layers: layers.length ? layers : (objects.layers || []),
-        characteristics: characteristics.length ? characteristics : (objects.characteristics || []),
-        samples: samples.length ? samples : (objects.samples || []),
-        analyses: analyses.length ? analyses : (objects.analyses || [])
-    };
-}
-function sikbSummaryLegacyObjects(context) {
-    const xml = context.xml;
-    const legacy = collectLegacySikbObjects(xml);
-    return {
-        projects: legacy.Onderzoek || [],
-        boreholes: legacy.Meetpunt || [],
-        layers: sikbSummaryNamedObjects(xml, ["laag", "bodemlaag", "layer"]),
-        characteristics: sikbSummaryNamedObjects(xml, ["kenmerk", "karakteristiek", "characteristic"]),
-        samples: legacy.Analysemonster || [],
-        analyses: sikbSummaryNamedObjects(xml, ["analyse", "analyseresultaat", "analysis"])
-    };
-}
-function sikbSummarySampleTypeOf(sample, context) {
-    const value = js.get("spec:specimenType", sample) || js.get("imsikb0101:specimenType", sample) ||
-        js.get("specimenType", sample) || (context.isLegacySikb && (
-        legacyAttribute(sample, "monstersoort") ||
-        legacyAttribute(sample, "monstertype") ||
-        legacyAttribute(sample, "monsterType") ||
-        legacyAttribute(sample, "type")
-    ));
-    const label = value && typeof value === "object" ? (js.nameOf(value) || normalizedReference(value)) : textOf(value);
-    return label || sikbSummaryLabel("sample-type-unknown");
-}
-function sikbSummaryRows(objects, context) {
-    const boreholeGeometryCount = (objects.boreholes || []).filter(borehole =>
-        context.isLegacySikb ? !!legacyObjectGeometry("Meetpunt", borehole) : !!geometryOf(borehole)).length;
-    return [{
-        Entiteit: sikbSummaryLabel("projects"),
-        Aantal: objects.projects.length
-    }, {
-        Entiteit: context.isLegacySikb ? sikbSummaryLabel("legacy-boreholes") : sikbSummaryLabel("boreholes"),
-        Aantal: objects.boreholes.length
-    }, {
-        Entiteit: context.isLegacySikb ? sikbSummaryLabel("legacy-boreholes-with-geometry") : sikbSummaryLabel("boreholes-with-geometry"),
-        Aantal: boreholeGeometryCount
-    }, {
-        Entiteit: sikbSummaryLabel("layers"),
-        Aantal: objects.layers.length
-    }, {
-        Entiteit: sikbSummaryLabel("characteristics"),
-        Aantal: objects.characteristics.length
-    }, {
-        Entiteit: sikbSummaryLabel("samples"),
-        Aantal: objects.samples.length
-    }, {
-        Entiteit: sikbSummaryLabel("analysis"),
-        Aantal: objects.analyses.length
-    }];
-}
-function sikbSummarySamplesByType(samples, context) {
-    const counts = {};
-    samples.forEach(sample => {
-        const type = sikbSummarySampleTypeOf(sample, context);
-        counts[type] = (counts[type] || 0) + 1;
-    });
-    return Object.keys(counts).sort((a, b) => counts[b] - counts[a] || a.localeCompare(b)).map(type => ({
-        Type: type,
-        Aantal: counts[type]
-    }));
-}
-function sikbSummaryView(result, context) {
-    if(context.isValidationResult) return null;
-    const view = result && (result.view || result.root) || {};
-    const objects = context.isLegacySikb ? sikbSummaryLegacyObjects(context) : sikbSummaryModernObjects(result, context, view);
-    const rows = Object.keys(view || {}).map(key => {
-        const value = view[key];
-        const isArray = value instanceof Array;
-        const isObject = value && typeof value === "object";
-        return {
-            Naam: key,
-            Aantal: isArray ? value.length : (isObject ? Object.keys(value).length : (value !== undefined && value !== null ? 1 : 0)),
-            Type: isArray ? "Array" : (isObject ? "Object" : typeof value)
-        };
-    }).filter(row => row.Aantal);
-    const summary = {
-        Overzicht: [{
-            Type: context.type || "sikb",
-            Versie: context.version || "",
-            Entiteiten: rows.length,
-            Records: rows.reduce((sum, row) => sum + row.Aantal, 0)
-        }],
-        Kerngegevens: sikbSummaryRows(objects, context)
-    };
-    summary[sikbSummaryLabel("samples-by-type")] = sikbSummarySamplesByType(objects.samples, context);
-    summary.Entiteiten = rows.sort((a, b) => b.Aantal - a.Aantal);
-    return summary;
 }
 function activateSikbFacetUi(action, opts) {
     opts = opts || {};
@@ -6430,10 +7556,9 @@ function activateSikbFacetUi(action, opts) {
         root.vars("document.applySpecificFacet", null);
     }
     action.vars("sikb.activation-context", context);
-    result.summary = sikbSummaryView(result, context);
-    const setSummary = action.vars(["document.setSummary"]);
-    if(setSummary instanceof Function) {
-        setSummary(result.summary);
+    if(ordinarySikb) {
+        const setSummary = root.vars(["document.setSummary"]);
+        if(setSummary instanceof Function) setSummary(null);
     }
 	action.ud("#show-on-map").setVisible(!isValidationResult);
 	validateDocument.setEnabled(!isValidationResult && sikbValidationSupported);
@@ -6477,9 +7602,13 @@ function activateSikbFacetUi(action, opts) {
     const profileOptionsVisible = !isValidationResult && !mapVisibility.testing;
     root.vars("document.options.forceVisible", profileOptionsVisible);
     const optionsMenu = action.ud("#document-options-menu");
-    optionsMenu && optionsMenu.setVisible(profileOptionsVisible);
+    optionsMenu && optionsMenu.setVisible(true);
     action.ud("#export-bkn-template-excel").setVisible(!isValidationResult);
     action.ud("#export-bkn-template-excel-button").setVisible(!isValidationResult);
+    action.ud("#export-bkn-boskalis-excel").setVisible(!isValidationResult);
+    action.ud("#export-bkn-boskalis-excel-button").setVisible(!isValidationResult);
+    action.ud("#export-bkn-v202612-excel").setVisible(!isValidationResult);
+    action.ud("#export-bkn-v202612-excel-button").setVisible(!isValidationResult);
     action.ud("#export-bkn-template-seperator").setVisible(!isValidationResult);
     syncSikbPreviewSvgExportAction(action);
     return context;
@@ -6503,14 +7632,160 @@ function activateSikbFacet(action) {
 }
 function activateParsedSikbFacet(root) {
     enhanceSikbValidationData(root);
+    enhanceSikbBotovaData(root);
     const action = root && root.down("#activate-document-facet");
     if(action) {
         activateSikbFacetUi(action);
     }
 }
+// Traverse the actual resource nodes, loading candidate XML forms locally without selecting or expanding them.
+async function nestedSikbTestingDocuments(sourceNode) {
+    const nodes = [];
+    const visit = node => {
+        (node && node.getControls instanceof Function ? node.getControls() : []).slice().forEach(child => {
+            nodes.push(child);
+            visit(child);
+        });
+    };
+    visit(sourceNode);
+    const failures = [];
+    const parsed = await Promise.all(nodes.map(async node => {
+        const uri = botovaChildUri(node);
+        if(!/\.xml(?:[?#].*)?$/i.test(uri) || /(?:-log-|BoToVa-fout)/i.test(uri)) return null;
+        try {
+            const doc = await parsedSikbDocumentForNodeReady(node, { loadingScope: "local" });
+            const type = doc && doc.result && doc.result.type || "";
+            if(!doc && /Toetsingsresultaat/i.test(uri)) failures.push({ node, error: new Error("Toetsresultaat kon niet worden gelezen") });
+            return doc && !/log-toetsingsresultaat|validatieresultaat/i.test(type) &&
+                isSikbTestingResult(doc.result) ? doc : null;
+        } catch(error) {
+            failures.push({ node, error });
+            return null;
+        }
+    }));
+    return { documents: parsed.filter(Boolean), failures };
+}
+function groupNestedSikbTestingDocuments(documents) {
+    const groups = new Map();
+    const seen = new Set();
+    documents.forEach(doc => {
+        const identity = botovaChildUri(doc.node) || doc.node;
+        if(seen.has(identity)) return;
+        seen.add(identity);
+        const parent = doc.node && doc.node.getParent && doc.node.getParent();
+        if(!parent) return;
+        if(!groups.has(parent)) groups.set(parent, []);
+        if(!groups.get(parent).some(existing => existing.node === doc.node)) groups.get(parent).push(doc);
+    });
+    return groups;
+}
+async function addNestedSikbTestingLayers(OL, action, result, info, nested, evt) {
+    const sourceNode = nodeForComponent(action);
+    const sourceDocument = evt && evt.sourceDocument ||
+        { node: sourceNode, root: action.up("Tabs<Document>:root") || action.up(":root"), result, info };
+    let count = 0;
+    for(const [inputNode, testingDocuments] of groupNestedSikbTestingDocuments(nested.documents)) {
+        try {
+            const added = await addSikbTestingLayersToMap(OL, action, result, info,
+                Object.assign({}, evt || {}, { sourceDocument, inputNode, testingDocuments, exactTestingDocuments: true }));
+            count += added.count;
+            (added.unmatchedDocuments || []).forEach(doc => nested.failures.push({
+                node: doc.node, error: new Error("Geen toetsresultaten met brongeometrie")
+            }));
+            if(!added.count && !(added.unmatchedDocuments || []).length)
+                nested.failures.push({ node: inputNode, error: new Error("Geen toetsresultaten met brongeometrie") });
+        } catch(error) { nested.failures.push({ node: inputNode, error }); }
+    }
+    return count;
+}
+function rememberSikbTestingNode(node, testing) {
+    if(!node || !(node.vars instanceof Function)) return;
+    const resource = node.vars("resource");
+    const byResource = new WeakMap();
+    if(resource && typeof resource === "object") byResource.set(resource, !!testing);
+    node.vars("sikb.map.testingResult", { byResource: byResource,
+        withoutResource: !resource, testing: !!testing });
+}
+function knownSikbTestingNode(node) {
+    if(!node || node._destroyed || !(node.vars instanceof Function)) return null;
+    const known = node.vars("sikb.map.testingResult");
+    const resource = node.vars("resource");
+    if(!known) return null;
+    if(resource && typeof resource === "object") return known.byResource.get(resource) === true;
+    return known.withoutResource && known.testing;
+}
+function registeredSikbTestingNode(parent, node) {
+    const runs = botovaTestingRuns.get(parent) || [];
+    // Reconciled filenames alone are not proof; fresh service runs retain their response text.
+    return runs.some(run => (run.files || []).some(file =>
+        file.kind === "result" && typeof file.text === "string" && file.node === node));
+}
+function knownNestedSikbTesting(sourceNode) {
+    const children = sourceNode && sourceNode.getControls instanceof Function ? sourceNode.getControls() : [];
+    return (children || []).some(child => {
+        const known = knownSikbTestingNode(child);
+        return (known === null ? registeredSikbTestingNode(sourceNode, child) : known) ||
+            knownNestedSikbTesting(child);
+    });
+}
+function syncNestedSikbTestingMenu(popup) {
+    const action = popup.ud("#activate-document-facet");
+    if(!action) return;
+    const node = nodeForComponent(action);
+    const ownTesting = knownSikbTestingNode(node);
+    const nested = !ownTesting && knownNestedSikbTesting(node);
+    const visible = ownTesting || nested;
+    popup.ud("#show-sikb-testing-on-map").setVisible(visible);
+    popup.ud("#show-sikb-testing-on-map-seperator").setVisible(visible);
+    popup.ud("#show-sikb-document-on-map").setContent(sikbLocale(nested ?
+        "-map-document-with-testing" : "-map-document-all"));
+}
+function watchNestedSikbTestingMenu(popup) {
+    stopWatchingNestedSikbTestingMenu(popup);
+    let subscriptions = [], disposed = false, rebindPending = false;
+    const unbind = () => {
+        subscriptions.forEach(({ node, token, listeners, method }) => {
+            const active = listeners && listeners._listeners && listeners._listeners[method];
+            if(node._listeners === listeners && active && active.includes(token[method])) node.un(token);
+        });
+        subscriptions = [];
+    };
+    const changed = structural => {
+        if(disposed || popup._destroyed) return;
+        syncNestedSikbTestingMenu(popup);
+        if(structural && !rebindPending) {
+            rebindPending = true;
+            Promise.resolve().then(() => {
+                rebindPending = false;
+                if(disposed || popup._destroyed) return;
+                unbind();
+                bind(nodeForComponent(popup.ud("#activate-document-facet")));
+                syncNestedSikbTestingMenu(popup);
+            });
+        }
+    };
+    const bind = node => {
+        if(!node || node._destroyed) return;
+        if(node.on instanceof Function && node.un instanceof Function) {
+            ["insertControl", "removeControl", "setVar", "setVars"].forEach(method => {
+                const token = node.on(method, () => changed(method === "insertControl" || method === "removeControl"), true);
+                subscriptions.push({ node: node, token: token, listeners: node._listeners, method: method });
+            });
+        }
+        const children = node.getControls instanceof Function ? node.getControls() : [];
+        (children || []).slice().forEach(bind);
+    };
+    popup._sikbMapMenuStop = () => { disposed = true; unbind(); };
+    bind(nodeForComponent(popup.ud("#activate-document-facet")));
+    syncNestedSikbTestingMenu(popup);
+}
+function stopWatchingNestedSikbTestingMenu(popup) {
+    if(popup._sikbMapMenuStop) popup._sikbMapMenuStop();
+    popup._sikbMapMenuStop = null;
+}
 async function showSikbOnMap(action, mode, evt) {
     const result = action.vars(["parser-document-result"]);
-    if(mode === "testing") {
+    if(mode === "testing" && !(evt && evt.restored)) {
         action.app().toast({
             content: "<b>Kaartlaag voorbereiden...</b><br>Toetsingsresultaten worden gekoppeld aan monsters.",
             classes: "fade glassy"
@@ -6519,12 +7794,12 @@ async function showSikbOnMap(action, mode, evt) {
     }
     sikbModelOfResult(result);
     const menubar = action.ud("#menubar");
-    let OL = menubar.udr("OpenLayers<Onderzoek>:root");
+    let OL = (action.vars(["mapWorkspace"]) || {}).map || menubar.udr("OpenLayers<Onderzoek>:root");
     if (!OL || !(OL.vars && OL.vars("map"))) {
-        if(!isAltEvent(evt)) {
+        if(!(evt && evt.restored) && !isAltEvent(evt)) {
             activateSikbMapSection(action, OL);
             for(let attempt = 0; attempt < 400; attempt++) {
-                OL = menubar.udr("OpenLayers<Onderzoek>:root");
+                OL = (action.vars(["mapWorkspace"]) || {}).map || menubar.udr("OpenLayers<Onderzoek>:root");
                 if(OL && OL.vars && OL.vars("map")) break;
                 await new Promise(resolve => setTimeout(resolve, 25));
             }
@@ -6541,6 +7816,11 @@ async function showSikbOnMap(action, mode, evt) {
     const info = documentMapInfoFor(action);
     let focusInfo = info;
     let added = 0;
+    let nested = null;
+    const sourceTesting = mode === "testing" && !isSikbTestingResult(result);
+    if(mode === "document" || sourceTesting) {
+        nested = await nestedSikbTestingDocuments(nodeForComponent(action));
+    }
     if (mode === "project") {
         added = addImsikbEntityLayerToMap(OL, info, result, SikbProjectLayer);
     } else if (mode === "borehole") {
@@ -6569,8 +7849,10 @@ async function showSikbOnMap(action, mode, evt) {
             keys: sikbMapLayerKeysForMode(info, mode), restored: evt && evt.restored === true
         });
         return;
+    } else if (sourceTesting) {
+        added = await addNestedSikbTestingLayers(OL, action, result, info, nested, evt);
     } else if (mode === "testing") {
-        const testingLayer = await addSikbTestingLayersToMap(OL, action, result, info);
+        const testingLayer = await addSikbTestingLayersToMap(OL, action, result, info, evt);
         added = testingLayer.count;
         focusInfo = testingLayer.info;
     } else if (mode === "location") {
@@ -6581,13 +7863,20 @@ async function showSikbOnMap(action, mode, evt) {
         added = addLegacyObjectLayerToMap(OL, info, result, legacySikbLayerSpecs()[2]);
     } else if (mode === "document") {
         added = SikbDocumentLayers.addToMap(OL, info, result, {
+            skipExisting: true,
             onTiming: (label, timing) => printSikbTiming(OL || {},
             label, timing)
         });
+        added += await addNestedSikbTestingLayers(OL, action, result, info, nested, evt);
     } else {
         added = addKnownImsikbEntityLayersToMap(OL, info, result);
     }
+    if(nested && nested.failures.length && !(evt && evt.restored)) {
+        console.error("SIKB toetslagen konden niet allemaal worden toegevoegd", nested.failures);
+        action.app().toast({ content: "<b>Let op</b><br>Niet alle toetsresultaten konden aan de kaart worden toegevoegd.", classes: "fade glassy" });
+    }
     if (!added) {
+        if(evt && evt.restored) return 0;
         if (mode === "testing") {
             action.app().toast({
                 content: "<b>Let op</b><br>Geen toetsingsresultaten met brongeometrie gevonden.",
@@ -6604,13 +7893,18 @@ async function showSikbOnMap(action, mode, evt) {
     await OL.ud("#ol-document-added").execute({
         keys: sikbMapLayerKeysForMode(focusInfo, mode), restored: evt && evt.restored === true
     });
+    if(evt && evt.restored) return added;
+    if(mode === "testing") MapState.scheduleCapture(action);
+    if(nested && nested.failures.length) return added;
     action.app().toast({
-        content: js.sf("<b>Klaar</b><br>%H geladen", documentUriFor(action)),
+        content: js.sf("<b>Klaar</b><br>%H geladen",
+            String(info.name || documentUriFor(action)).split("/").pop()),
         classes: "fade glassy"
     });
 }
 let botovaResultSequence = 0;
 const botovaLoadingNodeCounts = new WeakMap();
+const botovaTestingUiStates = new WeakMap();
 const botovaInputNodes = new WeakMap();
 const botovaPreparedSources = new WeakMap();
 const botovaTestingRuns = new WeakMap();
@@ -6618,7 +7912,28 @@ const botovaOverviewLinks = new WeakMap();
 const botovaOverviewExpanded = new WeakMap();
 const botovaRetrying = new WeakMap();
 const botovaSummaryQueues = new WeakMap();
-const botovaAnalysisStates = new WeakMap();
+const botovaActiveRequests = new WeakMap();
+const botovaMapWatches = new WeakMap();
+function botovaMapSelectionFor(parent, toets) {
+    const ctx = BotovaMapSelection.context(parent);
+    return { context: ctx, entries: BotovaMapSelection.entries(ctx, toets) };
+}
+function watchBotovaMapSelection(parent, ctx) {
+    const previous = botovaMapWatches.get(parent);
+    if(previous && previous.context.ol === (ctx && ctx.ol) && previous.context.map === (ctx && ctx.map) &&
+        previous.context.uri === (ctx && ctx.uri)) return;
+    if(previous) previous.dispose();
+    if(!ctx || !ctx.uri) { botovaMapWatches.delete(parent); return; }
+    const dispose = BotovaMapSelection.watch(ctx, () => {
+        if(!parent._destroyed) refreshBotovaTestingOverview(parent);
+    });
+    botovaMapWatches.set(parent, { context: ctx, dispose: dispose });
+    if(!previous && parent.once instanceof Function) parent.once("destroy", () => {
+        const current = botovaMapWatches.get(parent);
+        if(current) current.dispose();
+        botovaMapWatches.delete(parent);
+    });
+}
 function botovaRun(parent, toets, id) {
     let runs = botovaTestingRuns.get(parent);
     if(!runs) {
@@ -6654,6 +7969,14 @@ function isBotovaInputResource(resource, name) {
         [name, resource.name, uri.split("/").pop()].some(value => /^BoToVa-heen\.xml$/i.test(value || "")) ||
         /-botova-heen-[a-z0-9]+-[a-z0-9]+\.xml$/i.test(uri) ||
         /^veldoffice:\/\/onderzoek\/document\/[1-9]\d*\/BoToVa-heen-[0-9a-f]{64}\.zip\/BoToVa-heen\.xml$/i.test(uri));
+}
+function sikbTestingInputNodes(sourceNode) {
+    return sourceNode && sourceNode.getControls instanceof Function ?
+        sourceNode.getControls().filter(node => {
+            const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
+                node && node.getVar instanceof Function && node.getVar("resource");
+            return isBotovaInputResource(resource, resource && resource.name);
+        }) : [];
 }
 function reconcileBotovaTestingRuns(parent) {
     const children = parent && parent.getControls instanceof Function && parent.getControls() || [];
@@ -6734,23 +8057,22 @@ function botovaRetryableFailure(run) {
     });
 }
 async function loadBotovaOverviewSummary(file) {
-    const node = await Promise.resolve(file.node);
-    const control = node && node.vars instanceof Function && node.vars("control") ||
-        node && node.getVar instanceof Function && node.getVar("control");
-    if(!control) throw new Error("Resultaatdocument is nog niet beschikbaar.");
-    if(control.forceLoad instanceof Function) await Promise.resolve(control.forceLoad());
-    let form = control.getForm instanceof Function && control.getForm();
-    for(let attempt = 0; !form && attempt < 400; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 25));
-        form = control.getForm instanceof Function && control.getForm();
+    let text = file.text;
+    let resource = {};
+    if(!text) {
+        const node = await Promise.resolve(file.node);
+        resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
+            node && node.getVar instanceof Function && node.getVar("resource") || node && node.resource || {};
+        text = resource.text || node && node.text || js.get("contents.0.0.content", resource);
+        if(!text && (resource.uri || file.uri)) {
+            const loaded = await req("devtools/Resources").get(resource.uri || file.uri);
+            text = loaded && (loaded.text || js.get("contents.0.0.content", loaded));
+        }
     }
-    if(!form || !(form.vars instanceof Function)) {
-        throw new Error("Resultaatdocument kon niet worden geïnstantieerd.");
-    }
-    const ready = form.vars("parser-document-ready");
-    if(ready) await ready;
-    const result = form.vars(["parser-document-result"]);
-    if(!result) throw new Error("Het resultaatdocument is nog niet geparseerd.");
+    if(typeof text !== "string" || !text) throw new Error("Resultaat-XML is niet beschikbaar in deze sessie.");
+    const name = (file.uri || resource.name || "Toetsingsresultaat.xml").split("/").pop();
+    const result = await parseSikbDocument(text, { naam: name }, { resource: resource });
+    if(!result) throw new Error("Het resultaatdocument kon niet worden geparseerd.");
     const context = createSikbObjectContext(result);
     const report = collectSikbSampleTestingReport(result, context);
     if(!report) return { status: "empty" };
@@ -6841,128 +8163,35 @@ function renderBotovaOverviewSummary(file, run) {
             escapeBotovaToastText(duration) : "") + "</p>" +
         SikbSampleTestingRendering.renderReportSvg({ byOordeel: summary.byOordeel }) + "</div>";
 }
-function botovaAnalysisLabel(row) {
-    const analysis = row.sourceAnalysis;
-    const name = js.nameOf instanceof Function && js.nameOf(analysis);
-    if(name) return name;
-    const property = analysis && analysis["immetingen:physicalProperty"];
-    const parameter = property && property["immetingen:PhysicalProperty"] &&
-        property["immetingen:PhysicalProperty"]["immetingen:parameter"];
-    return String(parameter || BotovaTesting.gmlIdOf(analysis) || "Analyse").split(":").pop();
-}
-function renderBotovaOordeelBadges(conclusions) {
-    return conclusions.map(conclusion => {
-        const oordeel = BotovaTesting.toetsoordeelOfConclusion(conclusion);
-        if(!oordeel) return "<span class='botova-analysis-unclassified'>Geen oordeelcode</span>";
-        return "<span class='botova-analysis-badge' title='" +
-            escapeBotovaToastText(oordeel.Omschrijving || oordeel.Waarde || "") +
-            "' style='background-color:" + escapeBotovaToastText(oordeel.Kleur || "#e2e8f0") +
-            "'>" + escapeBotovaToastText(oordeel.Afkorting || oordeel.Waarde || "Oordeel") + "</span>";
-    }).join("");
-}
-function renderBotovaAnalysisDetail(state) {
-    if(!state) return "";
-    if(state.status === "loading") return "<div class='botova-analysis-detail' data-botova-analysis-detail><p>Analyses en oordelen worden gekoppeld…</p></div>";
-    if(state.status === "error") return "<div class='botova-analysis-detail' data-botova-analysis-detail><p>" +
-        escapeBotovaToastText(state.error) + "</p></div>";
-    const report = state.report;
-    const rows = report.rows;
-    const terms = String(state.filter || "").toLowerCase().split(/\s+/).filter(Boolean);
-    const filtered = terms.length ? rows.filter(row => {
-        const sampleName = row.sample && SikbCommon.featureNameOf(row.sample, "") || "";
-        const label = botovaAnalysisLabel(row);
-        const sourceValue = row.sourceAnalysis && row.sourceAnalysis["om:result"] || {};
-        const searchable = [sampleName, label, sourceValue["immetingen:alphanumericValue"]]
-            .join(" ").toLowerCase();
-        return terms.every(term => searchable.indexOf(term) !== -1);
-    }) : rows;
-    const limit = Math.min(state.limit || 200, filtered.length);
-    const stats = report.stats;
-    const body = filtered.slice(0, limit).map(row => {
-        const sample = row.sample && SikbCommon.featureNameOf(row.sample, "Onbekend monster") || "Onbekend monster";
-        const result = row.sourceAnalysis && row.sourceAnalysis["om:result"] || {};
-        const value = result["immetingen:alphanumericValue"] ||
-            SikbCommon.textOf(result["immetingen:numericValue"]) || "";
-        const calculated = row.calculatedAnalyses.map(analysis => {
-            const outcome = analysis["om:result"] || {};
-            return outcome["immetingen:alphanumericValue"] ||
-                SikbCommon.textOf(outcome["immetingen:numericValue"]) || "";
-        }).filter(Boolean).filter((value, index, values) => values.indexOf(value) === index).join(", ");
-        const badges = renderBotovaOordeelBadges(row.conclusions);
-        return "<tr><td>" + escapeBotovaToastText(sample) + "</td><td>" +
-            escapeBotovaToastText(botovaAnalysisLabel(row)) + "</td><td>" +
-            escapeBotovaToastText(value) + "</td><td>" +
-            escapeBotovaToastText(calculated) + "</td><td>" + (badges || "—") + "</td></tr>";
-    }).join("");
-    const sampleRows = (report.sampleRows || []).filter(row => row.conclusions.length);
-    const sampleBody = sampleRows.map(row => {
-        const name = SikbCommon.featureNameOf(row.sourceSample, "Onbekend monster") ||
-            BotovaTesting.gmlIdOf(row.sourceSample) || "Onbekend monster";
-        return "<tr><td>" + escapeBotovaToastText(name) + "</td><td>" +
-            renderBotovaOordeelBadges(row.conclusions) + "</td></tr>";
-    }).join("");
-    const sampleHtml = "<section class='botova-sample-detail'><h4>Monsteroordelen</h4><p>" +
-        sampleRows.length + " van " + (stats.sourceSamples || 0) + " bronmonsters met oordeel · " +
-        (stats.sampleConclusions || 0) + " conclusies zonder analyseverwijzing</p>" +
-        (sampleBody ? "<div class='botova-analysis-scroll'><table><thead><tr><th>Bronmonster</th>" +
-            "<th>Toetsoordelen</th></tr></thead><tbody>" + sampleBody +
-            "</tbody></table></div>" : "") + "</section>";
-    const unresolved = (stats.missingSampleRefs || []).concat(stats.missingCalculatedRefs || [],
-        stats.missingSourceRefs || [], stats.missingResultSampleRefs || [],
-        stats.duplicateSourceIds || [], stats.duplicateCalculatedIds || [],
-        stats.duplicateSampleIds || []);
-    const missing = unresolved.length;
-    return "<div class='botova-analysis-detail' data-botova-analysis-detail><p>T" +
-        escapeBotovaToastText(state.code || "") + " · " + rows.length +
-        " bronanalyses · " + stats.testedAnalyses + " met oordeel · " +
-        stats.conclusions + " koppelingen" + (missing ? " · " + missing + " koppelingsproblemen" : "") +
-        "</p><label>Zoeken <input type='search' data-botova-analysis-filter value='" +
-        escapeBotovaToastText(state.filter || "") + "' placeholder='Monster, parameter of waarde'></label>" +
-        (terms.length ? "<p>" + filtered.length + " analyses gevonden</p>" : "") + (missing ? "<details><summary>Ontbrekende of dubbelzinnige verwijzingen</summary><pre>" +
-            escapeBotovaToastText(unresolved.join("\n")) +
-            "</pre></details>" : "") +
-        sampleHtml +
-        "<div class='botova-analysis-scroll'><table><thead><tr><th>Monster</th><th>Bronanalyse</th>" +
-        "<th>Gemeten waarde</th><th>Berekende waarde</th><th>Toetsoordelen</th></tr></thead><tbody>" +
-        body + "</tbody></table></div>" + (limit < filtered.length ?
-            "<button type='button' data-botova-analysis-more>Meer analyses tonen (" +
-            limit + "/" + filtered.length + ")</button>" : "") + "</div>";
-}
-function openBotovaAnalysisDetail(action, parent, file) {
-    const current = botovaAnalysisStates.get(parent);
-    if(current && current.uri === file.uri && current.status === "ready") {
-        refreshBotovaTestingOverview(parent);
-        return;
+async function openBotovaAnalysisData(action, parent, file) {
+    const parsed = await parsedSikbDocumentForNodeReady(parent, { loadingScope: "local" });
+    const form = parsed && parsed.root;
+    if(!form) throw new Error(sikbLocale("-botova-data.unavailable"));
+    const navigation = {};
+    form.vars("sikb.botova.analysisNavigation", navigation);
+    const tree = parent.getTree();
+    tree.setSelection([parent]);
+    form.qs("#tab-data").setSelected(true);
+    const alphaview = form.qs("#alphaview");
+    const list = alphaview.qs("#list");
+    const container = list ? list.getOwner() : await new Promise(resolve => alphaview.once("container-ready", resolve));
+    await enhanceBotovaInputData(form, { parent: parent, runs: botovaTestingRuns.get(parent), force: true });
+    const key = sikbLocale("-botova-data.analyses");
+    const tabs = container.qs("#tabs");
+    // Alphaview builds its tabs asynchronously after reflecting the projection.
+    for(let attempt = 0; attempt < 400; attempt++) {
+        if(form._destroyed || parent._destroyed || form.vars("sikb.botova.analysisNavigation") !== navigation) return;
+        const tab = tabs.getControls().find(tab => tab.vars("key") === key);
+        if(tab) {
+            tab.setSelected(true);
+            const query = container.qs("#q");
+            query.setValue(sikbLocale("-botova-data.testing") + "=T" + String(file.toets).replace(/^T/i, ""));
+            query.fire("onChange", [true]);
+            return;
+        }
+        await new Promise(resolve => setTimeout(resolve, 25));
     }
-    const state = { uri: file.uri, code: file.toets, status: "loading", limit: 200, filter: "" };
-    botovaAnalysisStates.set(parent, state);
-    refreshBotovaTestingOverview(parent);
-    Promise.resolve(file.node).then(node => new Promise(resolve => setTimeout(() => resolve(node), 0)))
-        .then(node => {
-            const resource = node && node.vars instanceof Function && node.vars(["resource"]) ||
-                node && node.getVar instanceof Function && node.getVar("resource") ||
-                node && node.resource || {};
-            const text = resource.text || node && node.text;
-            const sourceNode = parent.getParent instanceof Function && parent.getParent();
-            const sourceControl = sourceNode && sourceNode.getVar instanceof Function &&
-                sourceNode.getVar("control");
-            const sourceForm = sourceControl && sourceControl.getForm instanceof Function &&
-                sourceControl.getForm();
-            const sourceResult = sourceForm && sourceForm.vars instanceof Function &&
-                sourceForm.vars(["parser-document-result"]);
-            if(!text) throw new Error("Resultaat-XML is niet beschikbaar in deze sessie.");
-            if(!sourceResult) throw new Error("Het oorspronkelijke SIKB-document is nog niet geladen.");
-            const compact = BotovaStreamResult.collect(text);
-            state.report = SikbAnalysisReport.buildReport(sourceResult, [{
-                uri: file.uri, code: file.toets, result: compact.xml
-            }]);
-            state.status = "ready";
-        }).catch(error => {
-            state.error = error && error.message || String(error);
-            state.status = "error";
-        }).then(() => {
-            if(botovaAnalysisStates.get(parent) === state) refreshBotovaTestingOverview(parent);
-        });
+    throw new Error(sikbLocale("-botova-data.error"));
 }
 function reorderBotovaRoundNodes(parent, runs, startIndex) {
     const children = parent.getControls instanceof Function && parent.getControls() || [];
@@ -6979,6 +8208,8 @@ function reorderBotovaRoundNodes(parent, runs, startIndex) {
 }
 function renderBotovaTestingOverview(parent) {
     reconcileBotovaTestingRuns(parent);
+    const mapContext = BotovaMapSelection.context(parent);
+    watchBotovaMapSelection(parent, mapContext);
     const runs = botovaTestingRuns.get(parent) || [];
     if(runs.length && parent && parent.removeClass instanceof Function &&
         !botovaLoadingNodeCounts.has(parent) && !runs.some(run => run.status === "pending")) {
@@ -6986,6 +8217,7 @@ function renderBotovaTestingOverview(parent) {
     }
     const groups = new Map();
     const links = [];
+    const mapEntriesByToets = new Map();
     const retrying = botovaRetrying.get(parent) || new Set();
     const expanded = botovaOverviewExpanded.get(parent) || new Set();
     runs.forEach(run => {
@@ -7018,13 +8250,22 @@ function renderBotovaTestingOverview(parent) {
                 if(kind === "result" && file.informative === true) {
                     ensureBotovaOverviewSummary(parent, file);
                 }
+                if(!mapEntriesByToets.has(toets)) {
+                    mapEntriesByToets.set(toets, BotovaMapSelection.entries(mapContext, toets));
+                }
+                const mapEntries = mapEntriesByToets.get(toets);
+                const mapTitle = !mapEntries.length ? sikbLocale("-botova-overview.map") :
+                    sikbLocale(mapEntries.some(entry => entry.visible) ?
+                        "-botova-overview.map-active" : "-botova-overview.map-hidden");
                 return "<button type='button' data-botova-file='" + linkIndex + "'>" +
                     escapeBotovaToastText(sikbLocale("-botova-overview." + kind + "-link")) +
                     "</button>" + (kind === "result" ?
                         "<button type='button' data-botova-analysis='" + linkIndex + "'>" +
                         escapeBotovaToastText(sikbLocale("-botova-overview.analyses")) + "</button>" : "") +
                     (kind === "result" && file.informative === true ?
-                        "<button type='button' data-botova-map='" + linkIndex + "'>" +
+                        "<button type='button' data-botova-map='" + linkIndex + "' aria-pressed='" +
+                        (mapEntries.length > 0) + "'" + (mapEntries.length ? " class='selected'" : "") +
+                        " title='" + escapeBotovaToastText(mapTitle) + "'>" +
                         escapeBotovaToastText(sikbLocale("-botova-overview.map")) + "</button>" : "");
             }).join("");
             const elapsed = botovaOverviewElapsed(run, Date.now());
@@ -7048,16 +8289,12 @@ function renderBotovaTestingOverview(parent) {
                 const badges = renderBotovaWorstBadges(result);
                 return "<div class='botova-overview-compact botova-overview-run " + status + "'>" +
                     heading + runHtml + (badges ? "<span class='botova-overview-worst' " +
-                    "aria-label='Ergste toetsoordeel'>" + badges + "</span>" : "") + "</div>" +
-                    (run.files.some(file => file.uri === (botovaAnalysisStates.get(parent) || {}).uri) ?
-                        renderBotovaAnalysisDetail(botovaAnalysisStates.get(parent)) : "");
+                    "aria-label='Ergste toetsoordeel'>" + badges + "</span>" : "") + "</div>";
             }
             return "<div class='botova-overview-run " + status + "'>" +
                 runHtml + "</div>" +
                 run.files.filter(file => botovaFileKind(file) === "result" &&
-                    file.informative === true).map(file => renderBotovaOverviewSummary(file, run)).join("") +
-                (run.files.some(file => file.uri === (botovaAnalysisStates.get(parent) || {}).uri) ?
-                    renderBotovaAnalysisDetail(botovaAnalysisStates.get(parent)) : "");
+                    file.informative === true).map(file => renderBotovaOverviewSummary(file, run)).join("");
         }).join("");
         return "<section class='botova-overview-group" +
             (isCollapsed ? " collapsed" : "") + "'>" +
@@ -7086,9 +8323,8 @@ function updateBotovaOverviewElapsed(parent, now = Date.now()) {
     const form = control && control.getForm instanceof Function && control.getForm();
     const panel = form && form.qs instanceof Function && form.qs("#sikb_preview_html");
     const node = panel && panel.getNode instanceof Function && panel.getNode();
-    if(!node || !node.querySelectorAll) return;
     const runs = botovaTestingRuns.get(parent) || [];
-    node.querySelectorAll("[data-botova-elapsed]").forEach(element => {
+    if(node && node.querySelectorAll) node.querySelectorAll("[data-botova-elapsed]").forEach(element => {
         const text = botovaOverviewElapsed(runs[Number(element.getAttribute("data-botova-elapsed"))], now);
         element.hidden = !text;
         if(element.textContent !== text) element.textContent = text;
@@ -7097,28 +8333,20 @@ function updateBotovaOverviewElapsed(parent, now = Date.now()) {
 function refreshBotovaTestingOverview(parent) {
     const control = parent && parent.getVar instanceof Function && parent.getVar("control");
     const form = control && control.getForm instanceof Function && control.getForm();
+    if(form) enhanceBotovaInputData(form, { parent: parent, runs: botovaTestingRuns.get(parent) });
     const panel = form && form.qs instanceof Function && form.qs("#sikb_preview_html");
     const node = panel && panel.getNode instanceof Function && panel.getNode();
     const target = node && node.querySelector && node.querySelector("[data-botova-overview]");
     if(target) target.outerHTML = renderBotovaTestingOverview(parent);
-    const filter = node && node.querySelector && node.querySelector("[data-botova-analysis-filter]");
-    if(filter && filter.addEventListener instanceof Function) filter.addEventListener("input", () => {
-        const state = botovaAnalysisStates.get(parent);
-        if(!state || state.status !== "ready") return;
-        const caret = filter.selectionStart;
-        state.filter = filter.value;
-        state.limit = 200;
-        refreshBotovaTestingOverview(parent);
-        const replacement = node.querySelector("[data-botova-analysis-filter]");
-        if(replacement) {
-            replacement.focus();
-            if(caret !== null && replacement.setSelectionRange instanceof Function) {
-                replacement.setSelectionRange(caret, caret);
-            }
-        }
-    });
+    const sourceNode = parent && parent.getParent instanceof Function && parent.getParent();
+    const sourceControl = sourceNode && sourceNode.getVar instanceof Function && sourceNode.getVar("control");
+    const sourceForm = sourceControl && sourceControl.getForm instanceof Function && sourceControl.getForm();
+    if(sourceForm && sourceForm.vars instanceof Function) {
+        const refresh = sourceForm.vars("sikb.botova.refreshAdditionalData");
+        if(refresh) refresh({ parent: parent, runs: botovaTestingRuns.get(parent) });
+    }
 }
-async function showBotovaOverviewOnMap(action, parent, node) {
+async function showBotovaOverviewOnMap(action, parent, node, toets) {
     const tree = node && node.getTree instanceof Function && node.getTree() ||
         parent && parent.getTree instanceof Function && parent.getTree();
     if(!tree || !(tree.setSelection instanceof Function) || !node ||
@@ -7134,11 +8362,38 @@ async function showBotovaOverviewOnMap(action, parent, node) {
         const mapAction = form && form.down instanceof Function && form.down("#show-sikb-testing-on-map");
         const parsed = form && form.vars instanceof Function && form.vars("parser-document-result");
         if(mapAction && isSikbTestingResult(parsed)) {
-            return mapAction.execute();
+            return mapAction.execute({ botovaMapToets: toets });
         }
         await new Promise(resolve => setTimeout(resolve, 100));
     }
     action.app().alert("Het toetsingsresultaat is nog niet klaar voor de kaart.");
+}
+async function removeBotovaOverviewFromMap(action, parent, selection, toets) {
+    const mapContext = selection.context;
+    const workspace = await MapState.load(mapContext.ol);
+    if(mapContext.ol._destroyed) return;
+    const selected = BotovaMapSelection.entries(mapContext, toets)
+        .filter(entry => selection.entries.some(original => original.node === entry.node));
+    if(!selected.length) return refreshBotovaTestingOverview(parent);
+    const signatures = Array.from(new Set(selected.map(entry => entry.signature)));
+    BotovaMapSelection.remove(mapContext, selected);
+    BotovaMapSelection.forget(workspace.state, mapContext.uri, signatures);
+    refreshBotovaTestingOverview(parent);
+    const pending = workspace.botovaMapRestorePromises && workspace.botovaMapRestorePromises[mapContext.uri];
+    if(pending) {
+        await Promise.resolve(pending).catch(() => {});
+        const late = BotovaMapSelection.entries(mapContext, toets)
+            .filter(entry => signatures.indexOf(entry.signature) !== -1 &&
+                entry.config && entry.config.workspace && entry.config.workspace.botovaRestored === true);
+        if(late.length) BotovaMapSelection.remove(mapContext, late);
+        refreshBotovaTestingOverview(parent);
+    }
+    const capture = () => {
+        if(mapContext.ol._destroyed) return;
+        if(workspace.restoring || workspace.restoringHome) return setTimeout(capture, 250);
+        MapState.scheduleCapture(mapContext.ol);
+    };
+    capture();
 }
 function openBotovaOverviewFile(action, evt) {
     const target = evt && evt.target;
@@ -7203,17 +8458,6 @@ function openBotovaOverviewFile(action, evt) {
         evt.stopPropagation && evt.stopPropagation();
         return true;
     }
-    const more = target && target.closest && target.closest("[data-botova-analysis-more]");
-    if(more && parent) {
-        const state = botovaAnalysisStates.get(parent);
-        if(state && state.status === "ready") {
-            state.limit += 200;
-            refreshBotovaTestingOverview(parent);
-        }
-        evt.preventDefault && evt.preventDefault();
-        evt.stopPropagation && evt.stopPropagation();
-        return true;
-    }
     const analysis = target && target.closest && target.closest("[data-botova-analysis]");
     const map = target && target.closest && target.closest("[data-botova-map]");
     const button = analysis || map || target && target.closest && target.closest("[data-botova-file]");
@@ -7226,11 +8470,12 @@ function openBotovaOverviewFile(action, evt) {
     evt.preventDefault && evt.preventDefault();
     evt.stopPropagation && evt.stopPropagation();
     if(analysis) {
-        openBotovaAnalysisDetail(action, parent, file);
+        openBotovaAnalysisData(action, parent, file).catch(error =>
+            action.app().alert(error && error.message || String(error)));
         return true;
     }
     const select = node => {
-        if(map) return showBotovaOverviewOnMap(action, parent, node).catch(error =>
+        if(map) return showBotovaOverviewOnMap(action, parent, node, file.toets).catch(error =>
             action.app().alert(error && error.message || String(error)));
         const tree = node && node.getTree instanceof Function && node.getTree() ||
             parent && parent.getTree instanceof Function && parent.getTree();
@@ -7240,12 +8485,40 @@ function openBotovaOverviewFile(action, evt) {
             O(file.uri);
         }
     };
+    if(map) {
+        const selection = botovaMapSelectionFor(parent, file.toets);
+        if(selection.entries.length) {
+            const codes = Array.from(new Set(selection.entries.flatMap(entry => entry.signature.split("+"))));
+            if(window.confirm(sikbLocale("-botova-overview.map-remove-confirm").replace("%s", codes.join(", ")))) {
+                removeBotovaOverviewFromMap(action, parent, selection, file.toets).catch(error =>
+                    action.app().alert(error && error.message || String(error)));
+            }
+            return true;
+        }
+    }
     if(file.node && file.node.then instanceof Function) {
         file.node.then(select, error => action.app().alert(error.message));
     } else {
         select(file.node);
     }
     return true;
+}
+function beginBotovaTestingUi(action) {
+    const controls = ["#toetsen-sikb", "#popup-toetsen-sikb"]
+        .map(selector => action.ud(selector))
+        .filter(control => control && control.setEnabled instanceof Function);
+    controls.forEach(control => {
+        const state = botovaTestingUiStates.get(control) || { count: 0, enabled: control.getEnabled() };
+        state.count++;
+        botovaTestingUiStates.set(control, state);
+        control.setEnabled(false);
+    });
+    return () => controls.forEach(control => {
+        const state = botovaTestingUiStates.get(control);
+        if(--state.count) return;
+        botovaTestingUiStates.delete(control);
+        if(!control._destroyed) control.setEnabled(state.enabled);
+    });
 }
 function setBotovaTestingNodeLoading(node, active) {
     if(!node || !node.addClass || !node.removeClass) return;
@@ -7261,6 +8534,13 @@ function setBotovaTestingNodeLoading(node, active) {
 }
 function markBotovaNodeExpandable(node) {
     if(node && node.setExpandable instanceof Function) node.setExpandable(true);
+}
+function normalizeBotovaResultNode(node) {
+    if(!node || node._destroyed || !(node.getControls instanceof Function) || node.getControls().length) return node;
+    // Keep automatic child detection without changing the user's expansion state.
+    if(node.setExpandable instanceof Function) node.setExpandable("auto");
+    if(node.update instanceof Function) node.update();
+    return node;
 }
 function prepareBotovaSikb(action, xml = action.ud("#ace").getValue()) {
     let prepared;
@@ -7297,12 +8577,26 @@ function preparedBotovaSource(action, sourceNode, xml) {
     botovaPreparedSources.set(sourceNode, entry);
     return entry;
 }
-function botovaInputNodeReusable(node, sourceNode) {
-    if(!node || node.getParent() !== sourceNode) return false;
+function botovaInputNodeReusable(node, sourceNode, xml) {
+    if(!node || node._destroyed || node.getParent() !== sourceNode) return false;
     const control = node.getVar("control");
     const form = control && control.getForm();
     const ace = form && form.qs("#ace");
+    if(xml !== undefined && ace && ace.getValue instanceof Function) return ace.getValue() === xml;
     return !ace || ace.vars(["dirty"]) === undefined;
+}
+function findPreparedBotovaInput(sourceNode, hash, xml, excludeNode) {
+    return sikbTestingInputNodes(sourceNode).find(node => {
+        if(node === excludeNode || !botovaInputNodeReusable(node, sourceNode, xml)) return false;
+        const resource = node.vars(["resource"]) || {};
+        const control = node.getVar("control");
+        const form = control && control.getForm();
+        const ace = form && form.qs("#ace");
+        if(ace && ace.getValue instanceof Function) return ace.getValue() === xml;
+        const uriHash = String(resource.uri || "").match(/\/BoToVa-heen-([0-9a-f]{64})\.zip\/BoToVa-heen\.xml$/i);
+        return resource.text === xml || resource.botovaHash === hash ||
+            uriHash && "sha256:" + uriHash[1].toLowerCase() === hash;
+    });
 }
 function botovaResponseErrorText(error) {
     if(typeof error === "string") return error.trim();
@@ -7315,7 +8609,11 @@ function openBotovaErrorNode(parent, toets, resultId, index, message) {
     const node = O({
         uri: uri,
         text: text,
+        resource: { loadingScope: "local" },
         parent: parent,
+        capture: false,
+        expandParent: false,
+        expandNode: false,
         selected: false
     });
     markBotovaNodeExpandable(parent);
@@ -7328,7 +8626,11 @@ function recordBotovaRunFiles(parent, run, files, error, runs, startIndex, actio
         const failedFiles = new Set();
         outcomes.forEach((outcome, index) => {
             if(outcome.status === "fulfilled" && outcome.value) {
-                files[index].node = outcome.value;
+                files[index].node = normalizeBotovaResultNode(outcome.value);
+                const node = files[index].node;
+                if(files[index].kind === "result" && node && node.vars instanceof Function) {
+                    rememberSikbTestingNode(node, true);
+                }
             } else {
                 failedFiles.add(files[index]);
                 failed.push(outcome.status === "rejected" ? outcome.reason :
@@ -7350,6 +8652,19 @@ function escapeBotovaToastText(value) {
     return String(value).replace(/[&<>"']/g, character => ({
         "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
     })[character]);
+}
+function botovaSourceDocumentName(node, fallback) {
+    if(!node) return fallback;
+    const control = node.getVar instanceof Function && node.getVar("control");
+    const params = control && control.getFormParamsValue instanceof Function &&
+        control.getFormParamsValue() || {};
+    const form = control && control.getForm instanceof Function && control.getForm();
+    const resource = node.vars instanceof Function && node.vars(["resource"]) ||
+        params.resource || form && form.vars instanceof Function && form.vars(["resource"]) || {};
+    const instance = node.vars instanceof Function && node.vars(["instance"]) ||
+        params.instance || form && form.vars instanceof Function && form.vars(["instance"]);
+    return resource.name || instance && (instance.naam || instance._values && instance._values.naam) ||
+        resource.uri && resource.uri.split("/").pop() || fallback;
 }
 function botovaTestingProgressToast(action, name, toetsingen, options) {
     options = options || {};
@@ -7373,6 +8688,14 @@ function botovaTestingProgressToast(action, name, toetsingen, options) {
     const codes = () => toetsingen.map((toets, index) =>
         "T" + escapeBotovaToastText(toets) +
         " <small style='font-size:0.8em'>(" + duration(timings[index]) + ")</small>").join(", ");
+    const progressBar = title => {
+        const width = total ? (completed / total * 100).toFixed(1).replace(/\.0$/, "") : "0";
+        return "<div role='progressbar' aria-label='" + escapeBotovaToastText(title) +
+            "' aria-valuemin='0' aria-valuemax='" + (total || 1) + "' aria-valuenow='" + completed +
+            "' style='height:3px;margin-top:6px;background:rgba(0,0,0,0.14);border-radius:2px;overflow:hidden'>" +
+            "<div style='height:100%;width:" + width +
+            "%;background:#3478d4;transition:width 180ms ease'></div></div>";
+    };
     const content = (title, loading) =>
         "<div role='status' aria-live='polite' style='max-width:380px;overflow-wrap:anywhere'>" +
         (loading ? "<img src='/shared/vcl/images/loading.gif' alt='' style='float:right;margin-left:12px'>" : "") +
@@ -7381,7 +8704,7 @@ function botovaTestingProgressToast(action, name, toetsingen, options) {
                 "style='color:inherit;text-decoration:" + (linkHovered ? "underline" : "none") +
                 ";cursor:pointer'>" + label + "</a>" :
             label) + " (" + completed + "/" + total +
-        " toetsen afgerond)<br>" + codes() + "</div>";
+        " toetsen afgerond)<br>" + codes() + progressBar(title) + "</div>";
     const toast = action.app().toast({
         content: content("Bezig met toetsen...", true),
         timeout: false,
@@ -7458,7 +8781,11 @@ function botovaTestingProgressToast(action, name, toetsingen, options) {
         }
     };
 }
-function activateBotovaTestingPreview(node, select = true) {
+function activateBotovaTestingPreview(node, select = true, app) {
+    if(!select || !node) return false;
+    const control = node.getVar instanceof Function && node.getVar("control");
+    // Selecting an unloaded form would invoke the generic page-wide loader.
+    if(!control || !(control.getForm instanceof Function) || !control.getForm()) return false;
     const tree = node && node.getTree instanceof Function && node.getTree();
     if(select && tree && tree.setSelection instanceof Function) tree.setSelection([node]);
     if(select && node && node.update instanceof Function) node.update(() => {
@@ -7482,25 +8809,85 @@ function activateBotovaTestingPreview(node, select = true) {
         }
     });
     const selectTab = attempts => {
+        if(node && node._destroyed) return;
         const control = node && node.getVar instanceof Function && node.getVar("control");
         const form = control && control.getForm instanceof Function && control.getForm();
         const tab = form && form.qs instanceof Function && form.qs("#tab-preview");
         if(tab && (!(tab.getVisible instanceof Function) || tab.getVisible())) {
             tab.setSelected(true);
             if(form.vars instanceof Function) {
-                Promise.resolve(form.vars("parser-document-ready")).then(() => {
+                const ready = form.vars("parser-document-ready");
+                if(!ready && attempts > 0 && app && app.vars instanceof Function) {
+                    setTimeout(() => selectTab(attempts - 1), 25);
+                    return;
+                }
+                Promise.resolve(ready).then(() => {
                     if(control.getForm() !== form ||
                         (tab.isSelected instanceof Function && !tab.isSelected())) return;
                     const render = form.vars(["document.previewOnSelect"]);
-                    if(render instanceof Function) return render(form);
+                    if(render instanceof Function) return Promise.resolve(render(form));
                 }).catch(error => console.error("[Document.sikb] BoToVa preview failed", error));
             }
             return;
         }
-        if(!form && control && control.forceLoad instanceof Function) control.forceLoad();
         if(attempts > 0) setTimeout(() => selectTab(attempts - 1), 25);
     };
     selectTab(400);
+    return true;
+}
+function watchBotovaTestingNavigation(node) {
+    const tree = node && node.getTree instanceof Function && node.getTree();
+    const control = node && node.getVar instanceof Function && node.getVar("control");
+    const form = control && control.getForm instanceof Function && control.getForm();
+    if(!tree || !form) return null;
+    const isSelected = () => {
+        const selection = tree.getSelection();
+        return selection.length === 1 && selection[0] === node;
+    };
+    if(!isSelected()) return null;
+
+    let navigated = false;
+    const selectionListener = tree.on("selectionchange", () => {
+        if(!isSelected()) navigated = true;
+    });
+    const hideListener = form.on("hide", () => { navigated = true; });
+    return {
+        form: form,
+        canSelect: () => !navigated && !node._destroyed && !form._destroyed &&
+            control.getForm() === form && isSelected() && form.isShowing(),
+        stop() {
+            if(!tree._destroyed) tree.un(selectionListener);
+            if(!form._destroyed) form.un(hideListener);
+        }
+    };
+}
+async function selectCompletedBotovaTesting(navigation, resultInput) {
+    let form = navigation.form;
+    if(resultInput) {
+        if(!navigation.canSelect()) return;
+        const parsed = await parsedSikbDocumentForNodeReady(resultInput, { loadingScope: "local" });
+        if(!parsed || !navigation.canSelect()) return;
+        form = parsed.root;
+        await enhanceBotovaInputData(form, { parent: resultInput, runs: botovaTestingRuns.get(resultInput) });
+    }
+    let previous;
+    while(navigation.canSelect() && !form._destroyed) {
+        const pending = form.vars("sikb.botova.dataRefreshPending");
+        if(!pending || pending === previous) {
+            const tab = form.qs("#tab-sikb-testing");
+            if(tab && tab.getVisible()) {
+                if(resultInput) {
+                    const tree = resultInput.getTree();
+                    if(!tree) return;
+                    tree.setSelection([resultInput]);
+                }
+                tab.setSelected(true);
+            }
+            return;
+        }
+        previous = pending;
+        await pending;
+    }
 }
 function associateBotovaInputDocument(node, documentId, hash) {
     const uri = BotovaTemporaryDocument.resourceUri(documentId, hash);
@@ -7522,12 +8909,11 @@ function rememberBotovaResultTests(node) {
             if(!successful.length) return;
             const previous = node.vars(["botova.workspace.toetsingen"]) || [];
             node.vars("botova.workspace.toetsingen", Array.from(new Set(previous.concat(successful))));
-            MapState.scheduleCapture(node);
         });
 }
 async function openPreparedBotovaSikb(action, prepared = prepareBotovaSikb(action), options = {}) {
     if(!prepared) return null;
-    const sourceNode = options.sourceNode || action.up("vcl/ui/Node-closeable");
+    const sourceNode = options.sourceNode || nodeForComponent(action);
     const hash = options.hash || await DocumentContentReuse.hashText(prepared.xml);
     let byHash = botovaInputNodes.get(sourceNode);
     if(!byHash) {
@@ -7535,49 +8921,54 @@ async function openPreparedBotovaSikb(action, prepared = prepareBotovaSikb(actio
         botovaInputNodes.set(sourceNode, byHash);
     }
     const previous = byHash.get(hash);
-    if(previous) {
-        const node = await previous;
-        if(botovaInputNodeReusable(node, sourceNode)) {
-            if(options.select !== false) node.getTree().setSelection([node]);
-            return node;
+    // Publish the entire lookup/open operation before yielding, including stale-cache replacement.
+    const opening = Promise.resolve(previous).then(cached => {
+        if(cached !== options.excludeNode && botovaInputNodeReusable(cached, sourceNode, prepared.xml)) {
+            return cached;
         }
-        if(byHash.get(hash) === previous) byHash.delete(hash);
-    }
-    const sourceName = documentNameFor(action).replace(/\.[^.]+$/, "");
-    const name = "BoToVa-heen.xml";
-    const id = "pouchdb://veldoffice/" + sourceName + "-botova-heen-" + hash.slice(7) +
-        "-" + (++botovaResultSequence).toString(36) + ".xml";
-    const openOptions = {
-        uri: "Tabs<Document>",
-        title: name,
-        parent: sourceNode,
-        activate: options.select !== false,
-        params: {
-            instance: { id: id, naam: name, omschrijving: "BoToVa heen" },
-            resource: { uri: id, text: prepared.xml, generated: Date.now(),
-                botovaPrepared: true, botovaHash: hash },
-            ...(options.preview ? { tabToken: "tab-preview" } : {})
-        }
-    };
-    const opening = new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(
-            "BoToVa-heen.xml kon niet worden geopend; probeer het opnieuw.")),
-            options.timeoutMs || 120000);
-        openOptions.callback_node = node => {
-            clearTimeout(timer);
-            markBotovaNodeExpandable(sourceNode);
-            resolve(node);
+        const existing = findPreparedBotovaInput(sourceNode, hash, prepared.xml, options.excludeNode);
+        if(existing) return existing;
+        const sourceName = documentNameFor(action).replace(/\.[^.]+$/, "");
+        const name = "BoToVa-heen.xml";
+        const id = "pouchdb://veldoffice/" + sourceName + "-botova-heen-" + hash.slice(7) +
+            "-" + (++botovaResultSequence).toString(36) + ".xml";
+        const openOptions = {
+            uri: "Tabs<Document>",
+            title: name,
+            parent: sourceNode,
+            activate: options.select !== false,
+            lazyLoad: options.select === false,
+            expandParent: options.select !== false,
+            expandNode: options.select !== false,
+            params: {
+                instance: { id: id, naam: name, omschrijving: "BoToVa heen" },
+                resource: { uri: id, text: prepared.xml, generated: Date.now(),
+                    botovaPrepared: true, botovaHash: hash, loadingScope: "local" },
+                ...(options.preview ? { tabToken: "tab-preview" } : {})
+            }
         };
-        try {
-            action.bubble("openform", openOptions);
-        } catch(error) {
-            clearTimeout(timer);
-            reject(error);
-        }
+        return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error(
+                "BoToVa-heen.xml kon niet worden geopend; probeer het opnieuw.")),
+                options.timeoutMs || 120000);
+            openOptions.callback_node = node => {
+                clearTimeout(timer);
+                markBotovaNodeExpandable(sourceNode);
+                resolve(node);
+            };
+            try {
+                action.bubble("openform", openOptions);
+            } catch(error) {
+                clearTimeout(timer);
+                reject(error);
+            }
+        });
     });
     byHash.set(hash, opening);
     try {
-        return await opening;
+        const node = await opening;
+        if(options.select !== false) node.getTree().setSelection([node]);
+        return node;
     } catch(error) {
         if(byHash.get(hash) === opening) byHash.delete(hash);
         throw error;
@@ -7589,8 +8980,17 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
     const ace = action.ud("#ace");
     const sourceXml = ace.getValue();
     const onderzoek = action.vars(["veldoffice/Onderzoek"]);
-    const currentNode = action.up("vcl/ui/Node-closeable");
+    const currentNode = nodeForComponent(action);
     const sourceNode = existingInput ? currentNode.getParent() : currentNode;
+    const requestOwner = sourceNode || currentNode;
+    const active = botovaActiveRequests.get(requestOwner) || new Map();
+    const requestKey = JSON.stringify(toetsingen.map(value => String(value).replace(/^T/i, "").toUpperCase()).sort());
+    const inputs = active.get(requestKey) || new Map();
+    const pending = inputs.get(sourceXml);
+    if(pending) return pending;
+    const navigation = options.restored === true ? null : watchBotovaTestingNavigation(currentNode);
+    active.set(requestKey, inputs);
+    botovaActiveRequests.set(requestOwner, active);
     const cached = !existingInput && botovaPreparedSources.get(sourceNode);
     const reusedNode = cached && cached.xml === sourceXml && cached.node &&
         botovaInputNodeReusable(cached.node, sourceNode) ? cached.node : null;
@@ -7603,14 +9003,16 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
     });
     let overviewParent = null;
     const progress = botovaTestingProgressToast(action,
-        resource.name || documentNameFor(action), toetsingen, {
+        existingInput ? botovaSourceDocumentName(sourceNode, resource.name || documentNameFor(action)) :
+            resource.name || documentNameFor(action), toetsingen, {
             onUpdate: now => updateBotovaOverviewElapsed(overviewParent, now)
         });
     let failedToetsingen = 0;
 
     setBotovaTestingNodeLoading(loadingNode, true);
+    const releaseUi = beginBotovaTestingUi(action);
 
-    return new Promise(resolve => setTimeout(resolve, 0)).then(() => {
+    const operation = new Promise(resolve => setTimeout(resolve, 0)).then(() => {
         const entry = existingInput ? {
             prepared: { xml: sourceXml },
             hash: ace.vars(["dirty"]) === undefined && resource.botovaHash ||
@@ -7631,8 +9033,9 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
         const { parent, hash, entry } = result;
         overviewParent = parent;
         if(!existingInput && botovaPreparedSources.get(sourceNode) === entry) entry.node = parent;
-        activateBotovaTestingPreview(parent, options.restored !== true);
-        progress.setTarget(parent);
+        const sourceControl = sourceNode && sourceNode.getVar instanceof Function && sourceNode.getVar("control");
+        const sourceForm = sourceControl && sourceControl.getForm instanceof Function && sourceControl.getForm();
+        progress.setTarget(sourceForm ? sourceNode : currentNode);
         if(parent !== loadingNode) {
             setBotovaTestingNodeLoading(parent, true);
             setBotovaTestingNodeLoading(loadingNode, false);
@@ -7664,7 +9067,11 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
                             const node = O({
                                 uri: uri,
                                 text: text,
+                                resource: { loadingScope: "local" },
                                 parent,
+                                capture: false,
+                                expandParent: false,
+                                expandNode: false,
                                 selected: false
                             });
                             markBotovaNodeExpandable(parent);
@@ -7686,8 +9093,16 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
                         }
                     }).finally(() => progress.advance(index));
                 });
-                return Promise.all(results).then(files => {
-                    rememberBotovaResultTests(parent);
+                return Promise.all(results).then(async files => {
+                    const recorded = rememberBotovaResultTests(parent);
+                    // Map replay needs the result nodes before it can match tests to source geometry.
+                    if(options.restored === true) await recorded;
+                    if(navigation &&
+                        files.some(round => round.some(file => botovaFileKind(file) === "result"))) {
+                        const resultInput = existingInput && parent !== currentNode ? parent : null;
+                        await selectCompletedBotovaTesting(navigation, resultInput)
+                            .catch(error => action.print("BoToVa-resultaten tonen", error));
+                    }
                     return files;
                 });
             }, error => {
@@ -7702,8 +9117,15 @@ function toetsBotovaSikb(action, toetsingen, options = {}) {
         action.app().alert(error.message);
         throw error;
     }).finally(() => {
+        if(navigation) navigation.stop();
+        releaseUi();
         setBotovaTestingNodeLoading(loadingNode, false);
+        if(inputs.get(sourceXml) === operation) inputs.delete(sourceXml);
+        if(!inputs.size) active.delete(requestKey);
+        if(!active.size) botovaActiveRequests.delete(requestOwner);
     });
+    inputs.set(sourceXml, operation);
+    return operation;
 }
 function parseBotovaToetsingen(value) {
     return String(value || "").split(/[,\s]+/).map(t => t.trim().replace(/^T/i, "")).filter(Boolean);
@@ -7716,7 +9138,114 @@ function promptBotovaToetsingen(action) {
         action.app().alert("Geef tenminste een toetsing op.");
         return null;
     }
-    return toetsingen;
+    return { input: value.trim(), toetsingen: toetsingen };
+}
+const botovaRecentWrites = new Map();
+const botovaRecentGlobalKey = "sikb/botova/recent";
+const botovaRecentLimit = 4;
+function botovaRecentDocumentUri(component) {
+    const owner = nodeForComponent(component);
+    const tree = owner && owner.getTree instanceof Function && owner.getTree();
+    const selected = tree && tree.getSelection instanceof Function && tree.getSelection();
+    const node = selected && selected.length ? selected[0] : owner;
+    if(!node || node !== owner) return null;
+    const control = node.vars instanceof Function && node.vars("control");
+    const params = control && control.getFormParamsValue instanceof Function && control.getFormParamsValue();
+    const resource = node.vars instanceof Function && node.vars("resource") || params && params.resource;
+    return resource && typeof resource.uri === "string" && resource.uri || null;
+}
+function botovaRecentKey(uri) {
+    return botovaRecentGlobalKey + "/" + encodeURIComponent(uri);
+}
+function botovaRecentIdentity(value) {
+    const codes = parseBotovaToetsingen(value);
+    if(!codes.every(code => /^\d+[a-z]*$/i.test(code))) return "";
+    return Array.from(new Set(codes.map(code => code.toUpperCase()))).sort().join("\u0000");
+}
+function normalizeBotovaRecent(values) {
+    const seen = new Set();
+    return (Array.isArray(values) ? values : []).filter(value => {
+        if(typeof value !== "string" || !value.trim()) return false;
+        const key = botovaRecentIdentity(value);
+        if(!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).slice(0, botovaRecentLimit);
+}
+function readBotovaRecent(id) {
+    const pending = botovaRecentWrites.get(id) || Promise.resolve();
+    return pending.catch(() => {}).then(() => Component.storageDB.get(id))
+        .then(doc => normalizeBotovaRecent(doc.values), error => {
+            if(error.status === 404) return [];
+            throw error;
+        });
+}
+function loadBotovaRecent(uri) {
+    const local = uri ? readBotovaRecent(botovaRecentKey(uri)) : Promise.resolve([]);
+    return Promise.all([local, readBotovaRecent(botovaRecentGlobalKey)])
+        .then(([localValues, globalValues]) => normalizeBotovaRecent(localValues.concat(globalValues)));
+}
+function writeBotovaRecent(id, value) {
+    const write = attempts => Component.storageDB.get(id).catch(error => {
+        if(error.status === 404) return { _id: id };
+        throw error;
+    }).then(doc => {
+        doc.values = normalizeBotovaRecent([value].concat(doc.values || []));
+        return Component.storageDB.put(doc);
+    }).catch(error => {
+        if(error.status === 409 && attempts < 3) return write(attempts + 1);
+        throw error;
+    });
+    const pending = botovaRecentWrites.get(id) || Promise.resolve();
+    const saving = pending.catch(() => {}).then(() => write(0));
+    botovaRecentWrites.set(id, saving);
+    const clear = () => {
+        if(botovaRecentWrites.get(id) === saving) botovaRecentWrites.delete(id);
+    };
+    saving.then(clear, clear);
+    return saving;
+}
+function rememberBotovaRecent(uri, value) {
+    if(!botovaRecentIdentity(value)) return Promise.resolve();
+    const writes = [writeBotovaRecent(botovaRecentGlobalKey, value)];
+    if(uri) writes.push(writeBotovaRecent(botovaRecentKey(uri), value));
+    return Promise.all(writes);
+}
+function renderBotovaRecent(popup, uri, values) {
+    const recent = normalizeBotovaRecent(values);
+    ["before", "after"].forEach(name => popup.ud("#botova-recent-" + name).setVisible(recent.length > 0));
+    for(let index = 0; index < botovaRecentLimit; index++) {
+        const button = popup.ud("#botova-recent-" + index);
+        const value = recent[index];
+        button.vars("botova.recent", value ? { uri: uri, input: value } : null);
+        button.setContent(value ? escapeBotovaToastText(value) + "..." : "");
+        button.setVisible(!!value);
+    }
+}
+function refreshBotovaRecent(popup) {
+    const uri = botovaRecentDocumentUri(popup);
+    const generation = (popup.vars("botova.recentGeneration") || 0) + 1;
+    popup.vars("botova.recentGeneration", generation);
+    renderBotovaRecent(popup, null, []);
+    if(!uri) return Promise.resolve();
+    return loadBotovaRecent(uri).then(values => {
+        if(!popup._destroyed && popup.vars("botova.recentGeneration") === generation &&
+            botovaRecentDocumentUri(popup) === uri) renderBotovaRecent(popup, uri, values);
+    }).catch(error => console.error("BoToVa recent choices load failed", error));
+}
+function runRecentBotova(button) {
+    const recent = button.vars("botova.recent");
+    if(!recent || botovaRecentDocumentUri(button) !== recent.uri) return;
+    const toetsingen = parseBotovaToetsingen(recent.input);
+    if(!toetsingen.length) return;
+    rememberBotovaRecent(recent.uri, recent.input)
+        .catch(error => console.error("BoToVa recent choice save failed", error));
+    return toetsBotovaSikb(button.ud("#toetsen-aangepast-sikb"), toetsingen);
+}
+function syncBotovaTechnicalMenu(popup, alt) {
+    ["#botova-technical-separator", "#botova-technical-input"].forEach(name => {
+        popup.ud(name).setVisible(alt === true);
+    });
 }
 function isAltEvent(evt) {
     return !! (evt && (
@@ -7733,11 +9262,33 @@ function openBotovaTestingResults(action) {
     return actions.execute instanceof Function ? actions.execute(evt) : actions.map(openFiles => openFiles.execute(evt));
 }
 
+async function restoreSikbBotovaMap(root, signatures, sourceDocument) {
+    const action = root.down("#show-sikb-testing-on-map");
+    return action && showSikbOnMap(action, "testing", {
+        restored: true, botovaMapSignatures: signatures, sourceDocument: sourceDocument
+    });
+}
+async function recreateSikbBotovaInput(root, expiredNode) {
+    const action = root && root.down instanceof Function && root.down("#prepare-botova-sikb");
+    if(!action) throw new Error("De oorspronkelijke SIKB-invoer kan niet worden voorbereid.");
+    const prepared = prepareBotovaSikb(action);
+    if(!prepared) throw new Error("De oorspronkelijke SIKB-invoer kon niet worden voorbereid.");
+    const hash = await DocumentContentReuse.hashText(prepared.xml);
+    const onderzoek = action.vars(["veldoffice/Onderzoek"]);
+    const documentId = await BotovaTemporaryDocument.ensure(onderzoek, prepared.xml, hash,
+        (xml, fields) => uploadOnderzoekDocument("documenten/upload", xml, fields));
+    const node = await openPreparedBotovaSikb(action, prepared, {
+        hash: hash, select: false, excludeNode: expiredNode
+    });
+    return { node: node, uri: associateBotovaInputDocument(node, documentId, hash) };
+}
+
 [["Tabs<Document.xml>"], {
 	vars: {
 		"devtools/Alphaview<> #reflect:transform": sikbAlphaviewTransform,
 		sikb: {
-			profile: { dimUnrelated: true }
+			profile: { dimUnrelated: true },
+			botova: { showShortUrnCodes: false }
 		},
 		document: {
 			"activate-facet": activateSikbFacet,
@@ -7746,12 +9297,18 @@ function openBotovaTestingResults(action) {
 			refreshPreview: refreshSikbPreview,
 			previewOnSelect: renderSikbPreviewOnce,
 			workspace: {
+				async recreateBotovaInput(root, expiredNode) {
+					return recreateSikbBotovaInput(root, expiredNode);
+				},
 					rerunBotova(root, toetsingen) {
 						const action = root && root.down instanceof Function &&
 							root.down("#toetsen-aangepast-sikb");
 						if(!action) return Promise.reject(new Error("BoToVa-toetsingsactie ontbreekt."));
 						return toetsBotovaSikb(action, toetsingen, { restored: true });
 					},
+				async restoreBotovaMap(root, signatures, sourceDocument) {
+					return restoreSikbBotovaMap(root, signatures, sourceDocument);
+				},
 				layerType(root) {
 					return isSikbTestingResult(root.vars(["parser-document-result"])) ? "testing" : null;
 				},
@@ -7772,7 +9329,7 @@ function openBotovaTestingResults(action) {
 			}
 		}
 	},
-	css: SikbCss.root
+	css: js.mixIn(js.mixIn({}, SikbCss.root), { ".sikb-botova-data": BotovaRendering.css() })
 }, [
 	[("#activate-document-facet"), {
 		on() {
@@ -7796,6 +9353,11 @@ function openBotovaTestingResults(action) {
 			popup: "popup-toetsen-sikb",
 			origin: "bottom-right",
 			visible: false,
+			onMouseDown(evt) { this._botovaMenuAlt = isAltEvent(evt); },
+			onKeyDown(evt) { this._botovaMenuAlt = isAltEvent(evt); },
+			onTap(evt) {
+				if(this._pressed) syncBotovaTechnicalMenu(this.ud("#popup-toetsen-sikb"), isAltEvent(evt));
+			},
 			attributes: { title: sikbLocale("-test.label"), "aria-label": sikbLocale("-test.label") }
 		}],
 		// ["vcl/ui/Button", { action: "import-veldoffice-sikb9", classes: "post" }],
@@ -7861,7 +9423,9 @@ function openBotovaTestingResults(action) {
 	[("#popup-export-data"), [
 		["#export-data-geojson-button", { visible: true }],
 		["vcl/ui/Element", ("export-bkn-template-seperator"), { classes: "seperator", visible: false }],
-		["vcl/ui/Button", ("export-bkn-template-excel-button"), { action: "export-bkn-template-excel", visible: false }]
+		["vcl/ui/Button", ("export-bkn-template-excel-button"), { action: "export-bkn-template-excel", visible: false }],
+		["vcl/ui/Button", ("export-bkn-boskalis-excel-button"), { action: "export-bkn-boskalis-excel", visible: false }],
+		["vcl/ui/Button", ("export-bkn-v202612-excel-button"), { action: "export-bkn-v202612-excel", visible: false }]
 	]],
 
 	[("#preview"), {
@@ -7954,13 +9518,32 @@ function openBotovaTestingResults(action) {
 				return openBotovaOverviewFile(this, evt) ||
 					openSikbPreviewInstance(this.ud("#preview") || this, evt) || this.inherited(arguments);
 			}
-		}]
+		}],
+
 	]],
 
+	[("#detail"), [
+		[["cavalion-blocks<Alphaview>"], "sikb-testing-view", {
+			visible: false,
+			vars: { specializer: "alphaview", sel: [], navigation: { backInTabs: true } },
+			css: {
+				'.{ListRow}:not(.odd):not(.selected)': "background-color:white;",
+				'.{ListRow}.odd:not(.selected)': "background-color:#f0f0f0;",
+				'.{List}.document-data-multiline .{ListRow} > .ListCell': "box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;line-height:21px;padding-top:2px;padding-bottom:2px;vertical-align:top;text-overflow:clip;max-height:var(--document-data-row-height);"
+			},
+			handlers: {
+				"container-ready"(container) { initializeSikbTestingView(this, container); }
+			}
+		}]
+	]],
 	[("#tabs-sections"), {
 		onChange(newTab) {
 			const result = this.inherited(arguments);
 			syncSikbPreviewSvgExportAction(this);
+			if(result !== false) syncSikbOptionsMenu(this.up("Tabs<Document>:root"));
+			if(result !== false && newTab === this.ud("#tab-data")) {
+				enhanceSikbBotovaData(this.up("Tabs<Document>:root") || this.up(":root"), { force: true });
+			}
 			if(result !== false && newTab === this.ud("#tab-preview")) {
 				this.setTimeout("render-sikb-preview-selected", () => {
 					try {
@@ -7974,7 +9557,12 @@ function openBotovaTestingResults(action) {
 			}
 			return result;
 		}
-	}],
+	}, [
+		["vcl/ui/Tab", "tab-sikb-testing", {
+			text: sikbLocale("-tab.testing"), control: "sikb-testing-view", visible: false
+		}]
+	]],
+	[("#tab-preview"), { classes: "without-menu", text: sikbLocale("-tab.profiles") }],
 
 	["vcl/Action", ("toggle-sikb-preview-filters"), {
 		content: "<i class='fa fa-filter'></i>",
@@ -8013,10 +9601,24 @@ function openBotovaTestingResults(action) {
 		}
 	}],
 	["vcl/Action", ("export-bkn-template-excel"), {
-		content: "BKN template (Excel)",
+		content: sikbLocale("-bkn-template.label"),
 		visible: false,
 		on() {
 			return exportSikbBknTemplateExcel(this);
+		}
+	}],
+	["vcl/Action", ("export-bkn-boskalis-excel"), {
+		content: sikbLocale("-bkn-boskalis.label"),
+		visible: false,
+		on() {
+			return exportSikbBknTemplateExcel(this, "boskalis");
+		}
+	}],
+	["vcl/Action", ("export-bkn-v202612-excel"), {
+		content: sikbLocale("-bkn-v202612.label"),
+		visible: false,
+		on() {
+			return exportSikbBknTemplateExcel(this, "v202612");
 		}
 	}],
 	["vcl/Action", ("toetsen-botova-sikb"), {
@@ -8054,8 +9656,11 @@ function openBotovaTestingResults(action) {
 			if(isAltEvent(evt)) {
 				return openBotovaTestingResults(this);
 			}
-			const toetsingen = promptBotovaToetsingen(this);
-			return toetsingen && toetsBotovaSikb(this, toetsingen);
+			const choice = promptBotovaToetsingen(this);
+			if(!choice) return;
+			rememberBotovaRecent(botovaRecentDocumentUri(this), choice.input)
+				.catch(error => console.error("BoToVa recent choice save failed", error));
+			return toetsBotovaSikb(this, choice.toetsingen);
 		}
 	}],
 	["vcl/Action", ("prepare-botova-sikb"), {
@@ -8142,35 +9747,79 @@ function openBotovaTestingResults(action) {
         }
     }],
 
+	[("#show-ace-settings"), { content: sikbLocale("-source-settings.label") }],
+	[("#toggle-document-console-option"), { visible: false }],
+	[("#button-ace-settings"), { visible: false }],
+	[("#document-options-menu"), {
+		onMouseDown(evt) { this._sikbOptionsAlt = !!evt.altKey; },
+		onKeyDown(evt) { this._sikbOptionsAlt = !!evt.altKey; },
+		onTap(evt) {
+			if(this._pressed && evt) syncSikbTechnicalOptions(this.ud("#popup-document-options"), !!evt.altKey);
+		}
+	}],
+	[("#toggle-document-follow-source-option"), {
+		classes: "sikb-profile-layout-toggle-option"
+	}],
+	[("#set-document-row-height"), {
+		override: {
+			isHotkeyEnabled() {
+				const root = this._owner;
+				const tab = root && root.qs("#tab-sikb-testing");
+				if(tab && tab.isSelected()) {
+					const list = sikbTestingList(root);
+					return !!(list && root.isShowing() && root.isEnabled() && root.isVisible() &&
+						list.isShowing() && this.isEnabled());
+				}
+				return this.inherited(arguments);
+			}
+		},
+		on(evt) {
+			const root = this.up("Tabs<Document>:root") || this._owner;
+			if(root.qs("#tab-sikb-testing").isSelected()) {
+				const lines = evt instanceof KeyboardEvent ?
+					sikbTestingRowHeightShortcut(root, evt) : evt && evt.lines;
+				if(lines) setSikbTestingRowHeight(root, lines);
+				return;
+			}
+			return this.inherited(arguments);
+		}
+	}],
 	[("#popup-document-options"), {
 		classes: "sikb-profile-layout-menu",
 		css: {
 			"&.sikb-profile-layout-menu": {
 				"": "min-width:336px;",
 				".sikb-profile-layout-label": "display:block;padding:8px 8px 2px;font-size:12px;font-weight:600;color:#475569;",
-				".{Button}.sikb-dim-unrelated-option": "display:block;width:calc(100% - 4px);padding:8px 10px;text-align:left;",
-				".sikb-dim-unrelated-option.selected.selected": "background-color:rgba(56,121,217,0.18);box-shadow:inset 3px 0 rgb(56,121,217);font-weight:600;",
+				".{Button}.sikb-document-toggle-option": "display:block;width:calc(100% - 4px);padding:8px 10px;text-align:left;",
+				".sikb-profile-layout-toggle-option.selected.selected:not(:hover)": "background-color:rgba(56,121,217,0.18);border-color:transparent;box-shadow:inset 3px 0 rgb(56,121,217);color:inherit;font-weight:600;",
+				".sikb-profile-layout-toggle-option:focus-visible": "outline:2px solid rgb(56,121,217);outline-offset:1px;",
 				".{Button}.sikb-profile-layout-option": "box-sizing:border-box;display:inline-block;width:16.6667%;margin:2px 0 0;padding:6px 8px;text-align:center;border-width:1px;",
 				".sikb-profile-layout-option.selected.selected:not(:hover)": "background-color:rgba(56,121,217,0.18);border-color:transparent;box-shadow:inset 3px 0 rgb(56,121,217);color:inherit;font-weight:600;",
 				".sikb-profile-layout-option:focus-visible": "outline:2px solid rgb(56,121,217);outline-offset:1px;"
 			}
 		},
 		onPopup() {
+			this.inherited(arguments);
 			const root = this.up("Tabs<Document>:root");
+			const opener = this.ud("#document-options-menu");
+			syncSikbTechnicalOptions(this, !!(opener && opener._sikbOptionsAlt));
+			if(opener) opener._sikbOptionsAlt = false;
 			syncSikbProfileLayoutOptions(root);
+			syncSikbShortUrnOption(root);
+			syncSikbOptionsMenu(root);
 		}
 	}, [
 		["vcl/ui/Button", ("sikb-dim-unrelated-profiles"), {
 			content: sikbLocale("-dim-unrelated.label"),
-			classes: "sikb-dim-unrelated-option",
+			classes: "sikb-document-toggle-option sikb-profile-layout-toggle-option sikb-profile-only",
 			onTap() {
 				const root = this.up("Tabs<Document>:root");
 				setSikbDimUnrelated(root, root.vars(["sikb.profile.dimUnrelated"]) !== true);
 			}
 		}],
-		["vcl/ui/Element", { classes: "seperator" }]
+		["vcl/ui/Element", { classes: "seperator sikb-profile-only" }]
 	].concat(["horizontal", "vertical"].reduce((items, direction) => {
-		items.push(["vcl/ui/Element", { classes: "sikb-profile-layout-label", content: sikbLocale("-layout-" + direction + ".label") }]);
+		items.push(["vcl/ui/Element", { classes: "sikb-profile-layout-label sikb-profile-only", content: sikbLocale("-layout-" + direction + ".label") }]);
 		["auto"].concat(SIKB_PROFILE_LAYOUT_COUNTS).forEach(count => items.push(
 			["vcl/ui/Button", ("sikb-profile-layout-" + direction + "-" + count), {
 				content: count === "auto" ? sikbLocale("-layout-auto.label") : String(count),
@@ -8178,14 +9827,26 @@ function openBotovaTestingResults(action) {
 					title: sikbLocale("-layout-auto.title"),
 					"aria-label": sikbLocale("-layout-" + direction + ".label") + ": " + sikbLocale("-layout-auto.title")
 				} : {},
-				classes: "sikb-profile-layout-option",
+				classes: "sikb-profile-layout-option sikb-profile-only",
 				onTap() {
 					setSikbProfileLayout(this.up("Tabs<Document>:root"), direction, count);
 				}
 			}]
 		));
 		return items;
-	}, []))],
+	}, [])).concat([
+		["vcl/ui/Element", { classes: "seperator sikb-profile-only" }],
+		["vcl/ui/Button", ("sikb-short-urn-codes"), {
+			content: sikbLocale("-short-urn-codes.label"),
+			classes: "sikb-document-toggle-option sikb-profile-layout-toggle-option",
+			onTap() {
+				const root = this.up("Tabs<Document>:root");
+				root.vars("sikb.botova.showShortUrnCodes", root.vars(["sikb.botova.showShortUrnCodes"]) !== true);
+				syncSikbShortUrnOption(root);
+			}
+		}],
+		["vcl/ui/Element", ("sikb-technical-options-separator"), { classes: "seperator", visible: false }]
+	])],
 
 	[("#popup-document-actions"), [
 		["vcl/ui/Button", ("import-sikb-onderzoek-menu-item"), {
@@ -8221,6 +9882,12 @@ function openBotovaTestingResults(action) {
 	}],
 	["vcl/ui/Popup", ("popup-toetsen-sikb"), {
 		classes: "botova-testing-menu",
+		onPopup() {
+			const opener = this.ud("#toetsen-sikb");
+			syncBotovaTechnicalMenu(this, !!(opener && opener._botovaMenuAlt));
+			if(opener) opener._botovaMenuAlt = false;
+			refreshBotovaRecent(this);
+		},
 		css: {
 			"&.botova-testing-menu.botova-testing-menu": {
 				".{Element}.botova-xml-separator": "display:block;height:1px;border-top:1px solid rgba(0,0,0,.22);margin:8px 14px;"
@@ -8232,26 +9899,29 @@ function openBotovaTestingResults(action) {
 		["vcl/ui/Button", { action: "toetsen-grond-grondwater-sikb" }],
 		["vcl/ui/Button", { action: "toetsen-omgevingswet-sikb" }],
 		["vcl/ui/Button", { action: "toetsen-omgevingswet-2-sikb" }],
+		["vcl/ui/Element", "botova-recent-before", { classes: "seperator botova-xml-separator", visible: false }],
+		["vcl/ui/Button", "botova-recent-0", { visible: false, onClick() { return runRecentBotova(this); } }],
+		["vcl/ui/Button", "botova-recent-1", { visible: false, onClick() { return runRecentBotova(this); } }],
+		["vcl/ui/Button", "botova-recent-2", { visible: false, onClick() { return runRecentBotova(this); } }],
+		["vcl/ui/Button", "botova-recent-3", { visible: false, onClick() { return runRecentBotova(this); } }],
+		["vcl/ui/Element", "botova-recent-after", { classes: "seperator botova-xml-separator", visible: false }],
 		["vcl/ui/Button", { action: "toetsen-aangepast-sikb" }],
-		["vcl/ui/Element", { classes: "seperator botova-xml-separator" }],
-		["vcl/ui/Button", { action: "prepare-botova-sikb" }]
+		["vcl/ui/Element", "botova-technical-separator", { classes: "seperator botova-xml-separator", visible: false }],
+		["vcl/ui/Button", "botova-technical-input", { action: "prepare-botova-sikb", visible: false }]
 	]],
 	["vcl/ui/Popup", ("popup-validate-sikb"), {
-		classes: "document-validate-menu",
-		css: {
-			"&.document-validate-menu.document-validate-menu": {
-				"": "min-width: 220px; padding: 6px 0;",
-				".{Element}.header": "padding: 6px 12px 8px 12px;",
-				".{Button}": "display:block; width:calc(100% - 4px); border:none; text-align:left; padding: 6px 12px;"
-			}
-		}
+		classes: "document-validate-menu"
 	}, [
 		["vcl/ui/Element", { classes: "header", content: "<b>Valideren</b>" }]
 	].concat(SIKB_VALIDATION_TYPES.map(type =>
 		["vcl/ui/Button", { action: sikbValidationActionNameFor(type) }]
 	))],
 
-	["vcl/ui/Popup", ("popup-show-on-map-sikb"), {}, [
+	["vcl/ui/Popup", ("popup-show-on-map-sikb"), {
+        onPopup() { watchNestedSikbTestingMenu(this); },
+        onClose() { stopWatchingNestedSikbTestingMenu(this); },
+        onDestroy() { stopWatchingNestedSikbTestingMenu(this); return this.inherited(arguments); }
+    }, [
 		["vcl/ui/Element", { classes: "header", content: "<b>Toevoegen aan kaart</b>" }],
 		["vcl/ui/Button", { action: "show-sikb-document-on-map" }],
 		["vcl/ui/Element", ("show-sikb-document-on-map-seperator"), { classes: "seperator", visible: false }],

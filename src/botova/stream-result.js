@@ -2,13 +2,19 @@ define(function(require) {
 	const Xml = require("veldapps-xml/index");
 	const featureKinds = {
 		CalculatedAnalysis: "calculated",
-		TestingConclusion: "conclusion"
+		TestingConclusion: "conclusion",
+		ExecutedTesting: "execution"
 	};
 	const elementNames = {
 		relatedObservation: "om:relatedObservation",
 		ObservationContext: "om:ObservationContext",
 		role: "om:role",
 		result: "om:result",
+        numericValue: "immetingen:numericValue",
+        alphanumericValue: "immetingen:alphanumericValue",
+        AnalyticResult: "immetingen:AnalyticResult",
+        limitSymbol: "immetingen:limitSymbol",
+        dateTimeTesting: "imsikb0101:dateTimeTesting",
 		featureOfInterest: "om:featureOfInterest",
 		physicalProperty: "immetingen:physicalProperty",
 		PhysicalProperty: "immetingen:PhysicalProperty",
@@ -66,6 +72,12 @@ define(function(require) {
 	function minimalFeature(feature, kind) {
 		const source = canonicalize(feature);
 		const result = {};
+		if(kind === "execution") {
+			["@_gml:id", "imsikb0101:testingType", "imsikb0101:dateTimeTesting"].forEach(key => {
+				if(source[key] !== undefined) result[key] = source[key];
+			});
+			return result;
+		}
 		["@_gml:id", "om:relatedObservation", "om:result", "om:featureOfInterest"].forEach(key => {
 			if(source[key] !== undefined) result[key] = source[key];
 		});
@@ -85,6 +97,8 @@ define(function(require) {
 		parse = parse || Xml.parse;
 		const calculatedAnalyses = [];
 		const conclusions = [];
+		const executions = [];
+		const features = { calculated: calculatedAnalyses, conclusion: conclusions, execution: executions };
 		let capture = null;
 		let position = 0;
 		while(position < text.length) {
@@ -125,8 +139,7 @@ define(function(require) {
 						const parsed = parse(text.slice(capture.start, end + 1));
 						const feature = parsed[capture.name];
 						if(!feature) throw new Error("BoToVa-fragment kon niet worden gelezen: " + capture.name);
-						(capture.kind === "calculated" ? calculatedAnalyses : conclusions)
-							.push(minimalFeature(feature, capture.kind));
+						features[capture.kind].push(minimalFeature(feature, capture.kind));
 						capture = null;
 					}
 				} else if(!selfClosing) {
@@ -140,7 +153,8 @@ define(function(require) {
 		return {
 			xml: {
 				"immetingen:CalculatedAnalysis": calculatedAnalyses,
-				"imsikb0101:TestingConclusion": conclusions
+				"imsikb0101:TestingConclusion": conclusions,
+				"imsikb0101:ExecutedTesting": executions
 			},
 			stats: { calculatedAnalyses: calculatedAnalyses.length, conclusions: conclusions.length }
 		};

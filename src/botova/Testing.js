@@ -647,6 +647,7 @@ define(function(require) {
 		const calculatedIndex = {};
 		const bySource = new Map();
 		const bySample = new Map();
+		const byCalculated = new Map();
 		const missingCalculatedRefs = new Set();
 		const missingSourceRefs = new Set();
 		const missingResultSampleRefs = new Set();
@@ -701,6 +702,9 @@ define(function(require) {
 					missingCalculatedRefs.add(ref);
 					return;
 				}
+				const calculatedConclusions = byCalculated.get(calculatedAnalysis) || [];
+				if(!calculatedConclusions.includes(conclusion)) calculatedConclusions.push(conclusion);
+				byCalculated.set(calculatedAnalysis, calculatedConclusions);
 				observationContextValuesOf(calculatedAnalysis).forEach(analysisContext => {
 					const role = relatedObservationRoleOfObservationContext(analysisContext);
 					if(!/RelatedObservationRollen:id:1(?:\b|$)/i.test(role)) return;
@@ -727,6 +731,7 @@ define(function(require) {
 		return {
 			bySource: bySource,
 			bySample: bySample,
+			byCalculated: byCalculated,
 			sourceSamples: sourceSamples,
 			sourceAnalyses: sourceAnalyses,
 			calculatedAnalyses: calculatedAnalyses,

@@ -6,6 +6,8 @@ function resourceName(node) {
 	return String(resource && (resource.name || resource.uri) || "").split(/[\\/]/).pop();
 }
 function sourceNodeFor(root) {
+	const embedded = root.vars(["document.validationSource"]);
+	if(embedded && embedded.node) return embedded.node;
 	const node = documentNode(root);
 	const parent = node && node._parent;
 	if(!parent) return null;

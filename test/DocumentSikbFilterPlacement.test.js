@@ -49,7 +49,7 @@ const panel = {
     removeClass() { this.className = ""; }
 };
 const action = { setState(value) { this.state = value; } };
-const preview = { up: () => root };
+const preview = { up: () => root, vars: key => stored[key] };
 const root = {
     qs(selector) {
         return {
@@ -165,6 +165,10 @@ assert.equal(panel.isVisible(), false, "preview rendering does not reveal a hidd
 stored["sikb.preview.filterSidebarNode"] = null;
 setup(renderAction, preview, [], [], {}, true);
 assert.equal(panel.isVisible(), true, "popup controls remain available during preview rendering");
+stored["sikb.preview.subtab"] = "testing";
+setup(renderAction, preview, [], [], {}, true);
+assert.equal(html.visible, true, "old testing state cannot hide the profile view");
+delete stored["sikb.preview.subtab"];
 
 // A first render may be requested with the document root itself, whose up() excludes self.
 const rootAction = { up: () => null, ud: renderAction.ud };

@@ -31,10 +31,16 @@ const CsvProfiles = harness.loadAmd(path.resolve(__dirname, "../src/profiles/csv
 const Bxv = harness.loadAmd(path.resolve(__dirname, "../src/bxv.js"), {
 	"bxv/Profiles": harness.Profiles,
 	"./profiles/xml": XmlProfiles,
-	"./profiles/csv": CsvProfiles
+	"./profiles/csv": CsvProfiles,
+	"./terraindex/Document": { profile: { id: "veldapps-imsikb/terraindex" } },
+	"./terraindex/Analysis": {},
+	"./terraindex/SikbPreview": {},
+	"./xlsx/BknComparison": harness.loadAmd(path.resolve(__dirname, "../src/xlsx/BknComparison.js"), {
+		"bxv/xlsx/Document": harness.loadAmd(path.join(parserRoot, "src/xlsx/Document.js"))
+	})
 }, { id: "veldapps-imsikb/bxv" });
 
-assertInstallIdempotent(Bxv, harness.Profiles, ["xml", "csv"]);
+assertInstallIdempotent(Bxv, harness.Profiles, ["xml", "csv", "xlsx"]);
 
 runCases(harness.Parser, [{
 	base: __dirname,
