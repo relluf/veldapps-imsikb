@@ -23,6 +23,7 @@ function control(classes = "") {
         setVisible(value) { this.visible = value; }, setSelected(value) { this.selected = value; } };
 }
 const profile = control("sikb-profile-only");
+const unrelated = Array.from({ length: 5 }, () => control("sikb-profile-only sikb-unrelated-only"));
 const follow = control();
 const urn = control();
 const row = control();
@@ -30,7 +31,7 @@ const heights = [1, 2, 3].map(() => control());
 const options = { "#toggle-document-follow-source-option": follow,
     "#sikb-short-urn-codes": urn, "#document-row-height-options": row };
 heights.forEach((button, index) => { options["#document-row-height-" + (index + 1)] = button; });
-const popup = { getControls: () => [profile], ud: key => options[key] };
+const popup = { getControls: () => [profile].concat(unrelated), ud: key => options[key] };
 const listVars = vars(), containerVars = vars(), rootVars = vars();
 const styles = {};
 const list = { height: 69, vars: listVars, getRowHeight() { return this.height; },
@@ -51,6 +52,7 @@ const controls = { "#popup-document-options": popup,
     "#tab-data": tabs.data, "#tab-preview": tabs.profiles,
     "#tab-sikb-testing": tabs.testing, "#sikb-testing-view": view };
 rootVars("parser-document-result", { type: "sikb/14.9.0" });
+rootVars("document.sourceIdentity.followEditor", true);
 const body = {};
 const rootNode = { ownerDocument: { body }, contains: target => target.inside === true };
 let showingViewers;
@@ -61,11 +63,31 @@ sync(root);
 assert.equal(profile.visible, true);
 assert.equal(follow.visible, true);
 assert.equal(urn.visible, false);
+assert(unrelated.every(control => control.visible));
+const followStart = source.indexOf('[("#toggle-document-follow-source"), {');
+const followEnd = source.indexOf('[("#set-document-row-height"), {', followStart);
+assert(followStart >= 0 && followEnd > followStart);
+const followAction = new Function("sikbLocale", "syncSikbOptionsMenu", "return " +
+    source.slice(followStart, followEnd).trim().replace(/,$/, "") + ";")(key => key, sync)[1];
+assert.equal(followAction.content, "-follow-editor.label", "the first choice uses its plain localised label");
+const followController = { up: () => root, inherited() {
+    const enabled = !rootVars(["document.sourceIdentity.followEditor"]);
+    rootVars("document.sourceIdentity.followEditor", enabled);
+    return enabled;
+} };
+assert.equal(followAction.on.call(followController), false);
+assert(unrelated.every(control => !control.visible), "turning follow off hides the heading, choices and separator immediately");
+assert.equal(profile.visible, true, "horizontal and vertical profile settings stay available");
+sync(root);
+assert(unrelated.every(control => !control.visible), "reopening the menu keeps the section hidden");
+assert.equal(followAction.on.call(followController), true);
+assert(unrelated.every(control => control.visible), "turning follow on restores the complete section immediately");
 selected = tabs.data;
 sync(root);
 assert.equal(profile.visible, false);
 assert.equal(follow.visible, false);
 assert.equal(urn.visible, true);
+assert(unrelated.every(control => !control.visible), "the section is unavailable outside the profile view");
 selected = tabs.testing;
 sync(root);
 assert.equal(profile.visible, false);

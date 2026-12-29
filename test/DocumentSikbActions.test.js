@@ -1008,7 +1008,7 @@ assert.match(source,
 	let sampleResolutions = 0;
 	const ensureProfileGuids = new Function("uniqueObjects", "resolveCharacteristicTargets",
 		"ensureAnalysesByTargetIndex", "collectByReferenceKeys",
-		"cachedIdKeysOf", "featureOfInterestTargetsOf", "resolveSampleBoreholes", "cachedIdentifiedObjects", source.slice(start, end) +
+		"cachedIdKeysOf", "featureOfInterestTargetsOf", "resolveSampleBoreholes", "cachedIdentifiedObjects", "SikbProfiles", source.slice(start, end) +
 		"; return ensureSikbProfileGuids;")(
 		values => values.filter((value, index, all) => value && all.indexOf(value) === index),
 		object => object === boreholeA ? [characteristic] : [],
@@ -1019,7 +1019,8 @@ assert.match(source,
 			sampleResolutions++;
 			return [{ sample: fieldSample, borehole: boreholeA }];
 		},
-		(context, object) => [object]
+		(context, object) => [object],
+		{ sampleProfileTargets: value => [value] }
 	);
 	const boreholeA = { ids: ["_11111111-1111-1111-1111-111111111111"] };
 	const boreholeB = { ids: ["_22222222-2222-2222-2222-222222222222"] };
@@ -1351,10 +1352,10 @@ assert.match(source,
 	};
 	const focus = new Function("sikbGuidOf", "renderBoreholeProfileCard", "enhanceSikbProfileZoom",
 		"sikbPreviewGridOf", "updateSikbProfileGridColumns", "sikbPreviewContentNodeOf",
-		"attachSikbProfileZoom",
+		"attachSikbProfileZoom", "applySikbUnrelatedProfileMode",
 		focusSource + "; return focusSikbProfileCard;")(
 		value => (String(value).match(/[0-9a-f]{8}-[0-9a-f-]{27}/i) || [""])[0].toLowerCase(),
-		() => { cardRenders++; return ""; }, () => {}, () => null, () => {}, () => content, () => {});
+		() => { cardRenders++; return ""; }, () => {}, () => null, () => {}, () => content, () => {}, () => {});
 	const result = focus({
 		qs(name) { return name === "#preview" ? preview : null; },
 		vars(name, value) {
@@ -1407,10 +1408,10 @@ assert.match(source,
 	};
 	const select114 = new Function("sikbGuidOf", "renderBoreholeProfileCard", "enhanceSikbProfileZoom",
 		"sikbPreviewGridOf", "updateSikbProfileGridColumns", "sikbPreviewContentNodeOf",
-		"attachSikbProfileZoom",
+		"attachSikbProfileZoom", "applySikbUnrelatedProfileMode",
 		focusSource + "; return focusSikbProfileCard;")(
 		value => (String(value).match(/[0-9a-f]{8}-[0-9a-f-]{27}/i) || [""])[0].toLowerCase(),
-		() => "", () => {}, () => null, () => {}, () => content114, () => {});
+		() => "", () => {}, () => null, () => {}, () => content114, () => {}, () => {});
 	const activeRoot = {
 		qs() { return {}; },
 		vars(name, value) {

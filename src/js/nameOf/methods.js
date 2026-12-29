@@ -74,6 +74,13 @@ define(function(require) {
 		if(!name || !depth || /\(\s*-?\d+(?:[.,]\d+)?\s*-\s*-?\d+(?:[.,]\d+)?\s*(?:cm|m)?\s*\)$/.test(name)) return name;
 		return js.sf("%s (%s)", name, depth);
 	};
+	var layerNameOf = (obj) => {
+		obj = obj["imsikb0101:Layer"] || obj;
+		return js.sf("%n-%n %n",
+			obj["imsikb0101:upperDepth"] || "?",
+			obj["imsikb0101:lowerDepth"] || "?",
+			obj["imsikb0101:layerType"] || "");
+	};
 	var personNameOf = (obj) => {
 		var ln = sampleValueForKeys(obj, ["immetingen:lastName", "imsikb0101:lastName", "lastName"]);
 		var fn = sampleValueForKeys(obj, ["immetingen:firstName", "imsikb0101:firstName", "firstName"]);
@@ -229,12 +236,7 @@ define(function(require) {
 					].filter(v=>v).join("/");
 				}
 				if(keys[0] === "imsikb0101:Layer") {
-					return js.sf("%n-%n %n", 
-						// js.get(["imsikb0101:upperDepth", "immetingen:Depth", "immetingen:value", "#text"], obj),
-						obj['imsikb0101:upperDepth'] || "?", 
-						obj['imsikb0101:lowerDepth'] || "?", 
-						obj['imsikb0101:layerType'] || "");
-					
+					return layerNameOf(obj);
 				}
 				if(keys[0] === "imsikb0101:Finishing") {
 						return modernFinishingNameOf(obj);
@@ -311,6 +313,9 @@ define(function(require) {
 			}
 
 			var ent = guess(obj);//.split(":").pop();
+			if(ent === "Layer") {
+				return layerNameOf(obj);
+			}
 			if(ent === "Meetpunt") {
 				return obj.code;
 			}

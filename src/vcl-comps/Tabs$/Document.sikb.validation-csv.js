@@ -32,20 +32,28 @@ function escapeValidationMessage(value) {
 	return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;")
 		.replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
-function validationMessageHtml(message) {
-	const text = String(message || "");
-	const pattern = /_?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/ig;
-	let html = "";
-	let offset = 0;
+function validationMessageLinks(text) {
+	const pattern = /((?:regel|line)\s*:?[ \t]*)(\d+)(\s*,\s*(?:positie|position|kolom|column)\s*:?[ \t]*)(\d+)|_?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/ig;
+	const links = [];
 	let match;
 	while((match = pattern.exec(text))) {
-		html += escapeValidationMessage(text.slice(offset, match.index));
-		html += "<a class='sikb-validation-csv-source-link' href='#' data-search='" +
-			match[0].replace(/^_/, "") +
-			"' style='color:#1769c2;text-decoration:underline;cursor:pointer'>" +
-			escapeValidationMessage(match[0]) + "</a>";
-		offset = match.index + match[0].length;
+		links.push({ index: match.index, text: match[0], search: match[5] || "",
+			line: Number(match[2]) || 0, column: Number(match[4]) || 0 });
 	}
+	return links;
+}
+function validationMessageHtml(message) {
+	const text = String(message || "");
+	let html = "";
+	let offset = 0;
+	validationMessageLinks(text).forEach(link => {
+		html += escapeValidationMessage(text.slice(offset, link.index));
+		html += "<a class='sikb-validation-csv-source-link' href='#' data-search='" +
+			link.search + "' data-line='" + link.line + "' data-column='" + link.column +
+			"' style='color:#1769c2;text-decoration:underline;cursor:pointer'>" +
+			escapeValidationMessage(link.text) + "</a>";
+		offset = link.index + link.text.length;
+	});
 	return html + escapeValidationMessage(text.slice(offset));
 }
 function toastValidationMessage(root, message) {
@@ -70,7 +78,8 @@ function toastValidationMessage(root, message) {
 		if(!target || target === node) return;
 		if(target.classList.contains("sikb-validation-toast-close")) return toast.close();
 		evt.preventDefault();
-		openValidationSource(root, target.dataset.search);
+		openValidationSource(root, target.dataset.search || null, undefined,
+			target.dataset.line, target.dataset.column);
 	});
 	return toast;
 }
@@ -86,22 +95,25 @@ function renderValidationType(cell, value, column) {
 }
 function renderValidationLink(cell, value, kind) {
 	const text = String(value === null || value === undefined ? "" : value);
-	const pattern = kind === "guid" ? /_?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/ig : /.+/g;
-	let match;
+	const links = kind === "group" ? (text ? [{ index: 0, text: text }] : []) : validationMessageLinks(text);
 	let offset = 0;
 	cell.textContent = "";
-	while((match = pattern.exec(text))) {
-		cell.appendChild(cell.ownerDocument.createTextNode(text.slice(offset, match.index)));
+	links.forEach(target => {
+		cell.appendChild(cell.ownerDocument.createTextNode(text.slice(offset, target.index)));
 		const link = cell.ownerDocument.createElement("a");
 		link.className = "sikb-validation-csv-source-link";
 		link.href = "#";
-		link.textContent = match[0];
-		link.dataset.search = kind === "guid" ? match[0].replace(/^_/, "") : "";
-		if(kind === "guid") link.dataset.message = text;
-		if(kind === "group") link.dataset.group = match[0];
+		link.textContent = target.text;
+		if(kind === "group") link.dataset.group = target.text;
+		else {
+			link.dataset.search = target.search;
+			link.dataset.line = String(target.line);
+			link.dataset.column = String(target.column);
+			link.dataset.message = text;
+		}
 		cell.appendChild(link);
-		offset = match.index + match[0].length;
-	}
+		offset = target.index + target.text.length;
+	});
 	cell.appendChild(cell.ownerDocument.createTextNode(text.slice(offset)));
 	cell.title = text;
 }
@@ -119,7 +131,7 @@ function selectValidationGroup(sourceForm, group) {
 	tab.setSelected(true);
 	return true;
 }
-function openValidationSource(root, search, group) {
+function openValidationSource(root, search, group, line, column) {
 	const sourceNode = sourceNodeFor(root);
 	if(!sourceNode) return false;
 	let parent = sourceNode._parent;
@@ -144,7 +156,7 @@ function openValidationSource(root, search, group) {
 		const sourceForm = sourceControl.getForm();
 		if(group !== undefined && selectValidationGroup(sourceForm, group)) return true;
 		const open = sourceForm && sourceForm.vars(["sikb.validation.openSource"]);
-		if(group === undefined && open instanceof Function) return open(context, 0, 0, search);
+		if(group === undefined && open instanceof Function) return open(context, Number(line) || 0, Number(column) || 0, search);
 		if(attempts <= 0) return false;
 		window.setTimeout(() => navigate(attempts - 1), 50);
 		return true;
@@ -159,8 +171,9 @@ function openValidationLink(root, evt) {
 	if(!target) return false;
 	if(!sourceNodeFor(root)) return false;
 	evt.preventDefault();
-	if(target.dataset.search) toastValidationMessage(root, target.dataset.message);
-	return openValidationSource(root, target.dataset.search || null, target.dataset.group);
+	if(target.dataset.search || target.dataset.line) toastValidationMessage(root, target.dataset.message);
+	return openValidationSource(root, target.dataset.search || null, target.dataset.group,
+		target.dataset.line, target.dataset.column);
 }
 function enhanceValidationCsvData(root) {
 	const alphaview = root.qs("#alphaview");
@@ -186,12 +199,12 @@ function enhanceValidationCsvData(root) {
 				renderValidationType(cell, text, column);
 				return false;
 			}
-			if(sourceNodeFor(root) && attribute === "Groep") {
+			if(sourceNodeFor(root) && attribute === "Groep" && String(text).trim().toUpperCase() !== "XSD") {
 				renderValidationLink(cell, text, "group");
 				return false;
 			}
 			if(sourceNodeFor(root) && attribute === "Melding") {
-				renderValidationLink(cell, text, "guid");
+				renderValidationLink(cell, text, "message");
 				return false;
 			}
 			return result;

@@ -1,4 +1,4 @@
-"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/Onderzoek/MapState, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/lookup, veldapps-imsikb/js/nameOf/methods, blocks/Factory!blocks/prototypes/Column.message, vcl/Component, pouch/Component.storageDB, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select, vcl/ui/Node, vcl/ui/Button";
+"use js, ol, veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css, veldapps-ol/proj/RD, veldapps-xml/index, veldoffice/Session, veldoffice/Onderzoek/MapState, veldoffice/botova/Rendering, vcl-comps/DocumentContentReuse, blocks/Factory, bxv/Parser, bxv/Layers, veldapps-imsikb/core, veldapps-imsikb/AlphaviewRows, veldapps-imsikb/filter, veldapps-imsikb/export/BknTemplate, veldapps-imsikb/export/GeoJSON, veldapps-imsikb/testing/sample-report, veldapps-imsikb/testing/analysis-report, veldapps-imsikb/botova/stream-result, veldapps-imsikb/rendering/profiles, veldapps-imsikb/rendering/sample-testing, veldapps-imsikb/ol/layers/Document, veldapps-imsikb/ol/layers/Project, veldapps-imsikb/ol/layers/Borehole, veldapps-imsikb/ol/layers/SoilLocation, veldapps-imsikb/ol/layers/Trench, veldapps-imsikb/ol/layers/ContaminationInformation, veldapps-imsikb/ol/layers/Remediation, veldapps-imsikb/ol/layers/Sample, veldapps-imsikb/ol/layers/Testing, veldapps-imsikb/botova/Testing, veldapps-imsikb/botova/prepare-request-xml, veldapps-imsikb/botova/temporary-document, json!sikb/9.1.0/Lookups, json!sikb/current/imsikb0101/Toetsoordelen, veldapps-imsikb/guess, veldapps-imsikb/lookup, veldapps-imsikb/js/nameOf/methods, blocks/Factory!blocks/prototypes/Column.message, vcl/Component, pouch/Component.storageDB, vcl/ui/Group, vcl/ui/Element, vcl/ui/Select, vcl/ui/Node, vcl/ui/Button";
 
 require("veldapps-ol/proj/RD");
 require("veldapps-imsikb/js/nameOf/methods");
@@ -18,6 +18,7 @@ const MapState = require("veldoffice/Onderzoek/MapState");
 
 const SikbCss = require("veldapps-imsikb/vcl-comps/Tabs$/Document.sikb.css");
 const SikbCore = require("veldapps-imsikb/core");
+const SikbAlphaviewRows = require("veldapps-imsikb/AlphaviewRows");
 const SikbLookup = require("veldapps-imsikb/lookup");
 const SikbFilter = require("veldapps-imsikb/filter");
 const SikbBknTemplate = require("veldapps-imsikb/export/BknTemplate");
@@ -262,7 +263,13 @@ locale_ns.prefixed(["Document.sikb"], {
         "-profile-filter.label": "Filters",
         "-profile-finishing.label": "Afwerkingen",
         "-profile-sample.label": "Monsters",
-        "-dim-unrelated.label": "Niet-betrokken profielen lichter tonen",
+        "-unrelated-profiles.label": "Niet-betrokken profielen",
+        "-unrelated-none.label": "•",
+        "-unrelated-none.title": "Geen effect op niet-betrokken profielen",
+        "-unrelated-dim.label": "dim",
+        "-unrelated-dim.title": "Niet-betrokken profielen lichter tonen",
+        "-unrelated-hide.label": "verberg",
+        "-unrelated-hide.title": "Niet-betrokken profielen verbergen",
         "-short-urn-codes.label": "Afgekorte urn codes weergeven",
         "-botova-overview.title": "BoToVa-toetsingen",
         "-botova-overview.empty": "Toetsresultaten zijn nog niet bekend.",
@@ -355,7 +362,13 @@ locale_ns.prefixed(["Document.sikb"], {
         "-profile-filter.label": "Filters",
         "-profile-finishing.label": "Finishings",
         "-profile-sample.label": "Samples",
-        "-dim-unrelated.label": "Dim unrelated profiles",
+        "-unrelated-profiles.label": "Unrelated profiles",
+        "-unrelated-none.label": "•",
+        "-unrelated-none.title": "No effect on unrelated profiles",
+        "-unrelated-dim.label": "dim",
+        "-unrelated-dim.title": "Dim unrelated profiles",
+        "-unrelated-hide.label": "hide",
+        "-unrelated-hide.title": "Hide unrelated profiles",
         "-short-urn-codes.label": "Show abbreviated URN codes",
         "-botova-overview.title": "BoToVa tests",
         "-botova-overview.empty": "Test results are not yet available.",
@@ -818,40 +831,20 @@ function xlinkResolvedTargetsOf(obj) {
     }
     return values.filter(value => value !== undefined && value !== null);
 }
-function xlinkHrefOf(obj) {
-    return obj && typeof obj === "object" && (
-    obj["@_xlink:href"] || obj["@xlink:href"] || obj["xlink:href"]);
-}
-function sikbResolvedAlphaviewValue(root, obj) {
-    const resolved = xlinkResolvedTargetsOf(obj)[0];
-    if (resolved) return resolved;
-
-    const href = xlinkHrefOf(obj);
-    const resolver = href && root && ensureSikbResolveGmlIdInterface(root);
-    const ref = href && (normalizedReference(href) || textOf(href) || href);
-    return resolver && ref ? resolver(ref) : null;
-}
-function sikbResolvedAlphaviewArray(value, root) {
-    if (! (value instanceof Array) || value.length === 0) return null;
-
-    let resolved = 0;
-    const mapped = value.map(item => {
-        if (!xlinkHrefOf(item) && xlinkResolvedTargetsOf(item).length === 0) return item;
-        const target = sikbResolvedAlphaviewValue(root, item);
-        if (target) {
-            resolved++;
-            return target;
-        }
-        return item;
-    });
-    return resolved > 0 ? mapped : null;
+function sikbAlphaviewPrepareRows(rows) {
+    const root = this.up("Tabs<Document>:root") || this.up(":root");
+    const result = root.vars("parser-document-result");
+    const xml = sikbXmlOfResult(result);
+    let cache = root.vars("sikb.alphaview.rows");
+    if (!cache || cache.result !== result || cache.xml !== xml) {
+        const resolve = ensureSikbResolveGmlIdInterface(root);
+        cache = { result: result, xml: xml, prepare: SikbAlphaviewRows.create(resolve) };
+        root.vars("sikb.alphaview.rows", cache);
+    }
+    return cache.prepare(rows);
 }
 function sikbAlphaviewTransform(value) {
     if (! (value instanceof Array) || value.length === 0) return undefined;
-
-    const root = this && this.up && (this.up("Tabs<Document>:root") || this.up(":root"));
-    const resolved = sikbResolvedAlphaviewArray(value, root);
-    if (resolved) return resolved;
 
     if (value.every(obj => obj instanceof ol.Feature)) {
         return value.map(feature => {
@@ -968,7 +961,7 @@ function sikbAnalysisSourceTargets(context, analysis) {
         const pairsCache = context.sampleBoreholePairsCache ||
             (context.sampleBoreholePairsCache = new WeakMap());
         featureOfInterestTargetsOf(analysis, context.objectIndex).forEach(target => {
-            targets.push(target);
+            SikbProfiles.sampleProfileTargets(target, context).forEach(value => targets.push(value));
             let pairs = pairsCache.get(target);
             if(pairs === undefined) {
                 pairs = resolveSampleBoreholes(target, context.sampleIndex || context.objectIndex,
@@ -4354,8 +4347,12 @@ function syncSikbOptionsMenu(root) {
     const testing = tab === root.qs("#tab-sikb-testing");
     const validation = String((root.vars(["parser-document-result"]) || {}).type || "")
         .startsWith("sikb/validatieresultaat/");
+    const following = root.vars(["document.sourceIdentity.followEditor"]) === true;
     popup.getControls().forEach(control => {
-        if(control.hasClass && control.hasClass("sikb-profile-only")) control.setVisible(profiles && !validation);
+        if(control.hasClass && control.hasClass("sikb-profile-only")) {
+            control.setVisible(profiles && !validation &&
+                (!control.hasClass("sikb-unrelated-only") || following));
+        }
     });
     const follow = popup.ud("#toggle-document-follow-source-option");
     if(follow) follow.setVisible(profiles && !validation);
@@ -4419,6 +4416,17 @@ function syncSikbTechnicalOptions(popup, altKey) {
         control.setVisible(altKey === true);
     });
 }
+function sikbUnrelatedProfileMode(root) {
+    const mode = root.vars(["sikb.profile.unrelatedMode"]);
+    return mode === "none" || mode === "dim" || mode === "hide" ? mode :
+        root.vars(["sikb.profile.dimUnrelated"]) === true ? "dim" : "none";
+}
+function applySikbUnrelatedProfileMode(root, grid, selected) {
+    if(!grid) return;
+    const mode = sikbUnrelatedProfileMode(root);
+    grid.classList.toggle("dim-unrelated", selected && mode === "dim");
+    grid.classList.toggle("hide-unrelated", selected && mode === "hide");
+}
 function syncSikbProfileLayoutOptions(root) {
     const layout = root.vars(["sikb.profile.layout"]) || { direction: "horizontal", count: 3 };
     const selectedCount = layout.count || layout.columns || 3;
@@ -4429,16 +4437,26 @@ function syncSikbProfileLayoutOptions(root) {
                 (count === "auto" ? selectedCount === "auto" : Number(selectedCount) === count));
         });
     });
-    const dim = root.qs("#sikb-dim-unrelated-profiles");
-    dim && dim.setSelected(root.vars(["sikb.profile.dimUnrelated"]) === true);
+    const mode = sikbUnrelatedProfileMode(root);
+    ["none", "dim", "hide"].forEach(value => {
+        const button = root.qs("#sikb-unrelated-profiles-" + value);
+        button && button.setSelected(value === mode);
+    });
 }
-function setSikbDimUnrelated(root, enabled) {
-    root.vars("sikb.profile.dimUnrelated", enabled);
+function setSikbUnrelatedProfileMode(root, mode) {
+    const previous = sikbUnrelatedProfileMode(root);
+    root.vars("sikb.profile.unrelatedMode", mode);
     syncSikbProfileLayoutOptions(root);
     const preview = root.qs("#preview");
     const grid = preview && sikbPreviewGridOf(preview);
-    grid && grid.classList.toggle("dim-unrelated", enabled &&
-        !!(root.vars(["sikb.profile.selectedIndices"]) || []).length);
+    const selected = !!(root.vars(["sikb.profile.selectedIndices"]) || []).length ||
+        !!root.vars(["sikb.profile.selectedGuid"]);
+    applySikbUnrelatedProfileMode(root, grid, selected);
+    if(grid && previous !== mode && (previous === "hide" || mode === "hide")) {
+        updateSikbProfileGridColumns(preview);
+        attachSikbProfileZoom(preview);
+        restoreSikbCurrentProfile(preview);
+    }
 }
 function setSikbProfileLayout(root, direction, count) {
     root.vars("sikb.profile.layoutChosen", true);
@@ -5655,7 +5673,7 @@ function clearSikbProfileSelection(sourceForm) {
         ".sikb-source-fragment-selected"), node =>
         node.classList.remove("sikb-source-fragment-selected"));
     const grid = preview && sikbPreviewGridOf(preview);
-    grid && grid.classList.remove("dim-unrelated");
+    applySikbUnrelatedProfileMode(sourceForm, grid, false);
     const state = preview && preview.vars && preview.vars("sikb.preview.render-state");
     if(state) state.selectedIndices = [];
     sourceForm && sourceForm.vars("sikb.profile.selectedGuid", null);
@@ -5671,7 +5689,9 @@ function sikbProfileIndicesForGuid(state, guid) {
         return cached.indices;
     }
     const objects = context.objects || {};
-    const names = ["boreholes", "layers", "filters", "finishings", "samples",
+    const measurementPoints = context.boreholes || (objects.boreholes || []).concat(
+        objects.trenches || [], objects.plots || [], objects.measurementObjects || []);
+    const names = ["boreholes", "trenches", "plots", "measurementObjects", "layers", "filters", "finishings", "samples",
         "characteristics", "analyses"];
     const byGmlId = context.profileObjectsByGmlId || (context.profileObjectsByGmlId = (() => {
         const index = Object.create(null);
@@ -5679,6 +5699,10 @@ function sikbProfileIndicesForGuid(state, guid) {
             const id = sikbGuidOf(object && (object["@_gml:id"] || object["@gml:id"] || object["gml:id"]));
             if(id && !index[id]) index[id] = object;
         }));
+        measurementPoints.forEach(object => {
+            const id = sikbGuidOf(object && (object["@_gml:id"] || object["@gml:id"] || object["gml:id"]));
+            if(id && !index[id]) index[id] = object;
+        });
         return index;
     })());
     const direct = byGmlId[guid];
@@ -5701,18 +5725,19 @@ function sikbProfileIndicesForGuid(state, guid) {
             targets = uniqueObjects(resolveCharacteristicTargets(object, context.objectIndex, context)
                 .concat(featureOfInterestTargetsOf(object, context.objectIndex)));
             targets.slice().forEach(target => {
+                SikbProfiles.sampleProfileTargets(target, context).forEach(value => targets.push(value));
                 resolveSampleBoreholes(target, context.sampleIndex || context.objectIndex,
                     context.boreholeIndex || context.objectIndex).forEach(pair => {
                     targets.push(pair.sample, pair.borehole);
                 });
             });
         } else if((objects.samples || []).indexOf(object) !== -1) {
-            targets = [object];
+            targets = SikbProfiles.sampleProfileTargets(object, context).slice();
             resolveSampleBoreholes(object, context.sampleIndex || context.objectIndex,
                 context.boreholeIndex || context.objectIndex).forEach(pair => {
                 targets.push(pair.sample, pair.borehole);
             });
-        } else if(["boreholes", "layers", "filters", "finishings", "samples"]
+        } else if(measurementPoints.indexOf(object) !== -1 || ["layers", "filters", "finishings"]
             .some(name => (objects[name] || []).indexOf(object) !== -1)) {
             targets = [object];
             if((objects.layers || []).indexOf(object) !== -1 ||
@@ -5720,7 +5745,7 @@ function sikbProfileIndicesForGuid(state, guid) {
                 (objects.finishings || []).indexOf(object) !== -1) {
                 targets = targets.concat(SikbProfiles.resolveRelationTargets(object,
                     context.boreholeIndex || context.objectIndex).filter(target =>
-                    (objects.boreholes || []).some(borehole => borehole === target ||
+                    measurementPoints.some(borehole => borehole === target ||
                         sikbGuidOf(borehole && (borehole["@_gml:id"] || borehole["@gml:id"] ||
                             borehole["gml:id"])) === sikbGuidOf(target && (target["@_gml:id"] ||
                             target["@gml:id"] || target["gml:id"])))));
@@ -5740,7 +5765,7 @@ function sikbProfileIndicesForGuid(state, guid) {
     state.selectedTargetGuids = Array.from(targetSet).map(target =>
         cachedIdKeysOf(context, target).map(sikbGuidOf).filter(Boolean)[0]).filter(Boolean);
     const onlyBoreholes = canonicalTargets.every(target =>
-        (objects.boreholes || []).indexOf(target) !== -1);
+        measurementPoints.indexOf(target) !== -1);
     const targetGuids = new Set(state.selectedTargetGuids);
     const matches = target => targetSet.has(target) || cachedIdKeysOf(context, target)
         .some(id => targetGuids.has(sikbGuidOf(id)));
@@ -5784,18 +5809,25 @@ function focusSikbRelatedProfiles(sourceForm, guid) {
     cards.forEach(card => {
         const index = card.getAttribute("data-index") || card.getAttribute("data-sikb-profile-placeholder");
         card.classList.toggle("selected", selected.has(Number(index)));
+        card.classList.toggle("document-source-focus-selected", selected.has(Number(index)));
         if(!card.querySelectorAll) return;
         Array.prototype.forEach.call(card.querySelectorAll(".sikb-source-fragment-selected"), node =>
             node.classList.remove("sikb-source-fragment-selected"));
         if(!card.classList.contains || !card.classList.contains("selected")) return;
         highlightSikbProfileFragments(card, [normalizedGuid].concat(state.selectedTargetGuids || []));
     });
-    grid.classList.toggle("dim-unrelated", !!indices.length &&
-        sourceForm.vars(["sikb.profile.dimUnrelated"]) === true);
+    applySikbUnrelatedProfileMode(sourceForm, grid, !!indices.length);
     sourceForm.vars("sikb.profile.selectedGuid", indices.length ? normalizedGuid : null);
     sourceForm.vars("sikb.profile.selectedIndices", indices);
     state.selectedIndices = indices;
     if(!indices.length) return false;
+    const primaryGuid = cachedIdKeysOf(state.context, state.profiles[indices[0]].borehole)
+        .map(sikbGuidOf).filter(Boolean)[0];
+    if(primaryGuid) {
+        const aliases = sourceForm.vars(["document.sourceIdentity.aliases"]) || {};
+        aliases[normalizedGuid] = primaryGuid;
+        sourceForm.vars("document.sourceIdentity.aliases", aliases);
+    }
     attachSikbProfileZoom(preview);
     const content = sikbPreviewContentNodeOf(preview);
     const zoom = content && content._sikbProfileZoom;
@@ -5828,8 +5860,7 @@ function focusSikbProfileCard(sourceForm, guid) {
     const cards = content && Array.prototype.slice.call(content.querySelectorAll(".sikb-profile-card"));
     cards.forEach(candidate => candidate.classList.toggle("selected", candidate === card));
     const grid = sikbPreviewGridOf(preview);
-    grid && grid.classList.toggle("dim-unrelated",
-        sourceForm.vars(["sikb.profile.dimUnrelated"]) === true);
+    applySikbUnrelatedProfileMode(sourceForm, grid, true);
     sourceForm.vars("sikb.profile.selectedGuid", normalizedGuid);
     attachSikbProfileZoom(preview);
     const zoom = content && content._sikbProfileZoom;
@@ -6833,13 +6864,14 @@ function sikbGmlIndexForRoot(root) {
     if (!xml) return null;
 
     const cache = root.vars("sikb.resolveGmlId.cache");
-    if (cache && cache.xml === xml) return cache.index;
+    if (cache && cache.result === result && cache.xml === xml) return cache.index;
 
-    const index = {};
+    const index = Object.create(null);
     collectIdentifiedObjects(xml).forEach(obj => {
         idKeysOf(obj).forEach(key => registerSikbGmlLookupKey(index, key, obj));
     });
     root.vars("sikb.resolveGmlId.cache", {
+        result: result,
         xml: xml,
         index: index
     });
@@ -9286,6 +9318,7 @@ async function recreateSikbBotovaInput(root, expiredNode) {
 [["Tabs<Document.xml>"], {
 	vars: {
 		"devtools/Alphaview<> #reflect:transform": sikbAlphaviewTransform,
+		presentation: { prepareRows: sikbAlphaviewPrepareRows },
 		sikb: {
 			profile: { dimUnrelated: true },
 			botova: { showShortUrnCodes: false }
@@ -9760,6 +9793,14 @@ async function recreateSikbBotovaInput(root, expiredNode) {
 	[("#toggle-document-follow-source-option"), {
 		classes: "sikb-profile-layout-toggle-option"
 	}],
+	[("#toggle-document-follow-source"), {
+		content: sikbLocale("-follow-editor.label"),
+		on() {
+			const result = this.inherited(arguments);
+			syncSikbOptionsMenu(this.up("Tabs<Document>:root"));
+			return result;
+		}
+	}],
 	[("#set-document-row-height"), {
 		override: {
 			isHotkeyEnabled() {
@@ -9794,6 +9835,7 @@ async function recreateSikbBotovaInput(root, expiredNode) {
 				".sikb-profile-layout-toggle-option.selected.selected:not(:hover)": "background-color:rgba(56,121,217,0.18);border-color:transparent;box-shadow:inset 3px 0 rgb(56,121,217);color:inherit;font-weight:600;",
 				".sikb-profile-layout-toggle-option:focus-visible": "outline:2px solid rgb(56,121,217);outline-offset:1px;",
 				".{Button}.sikb-profile-layout-option": "box-sizing:border-box;display:inline-block;width:16.6667%;margin:2px 0 0;padding:6px 8px;text-align:center;border-width:1px;",
+				".{Button}.sikb-unrelated-profile-option": "width:33.3333%;",
 				".sikb-profile-layout-option.selected.selected:not(:hover)": "background-color:rgba(56,121,217,0.18);border-color:transparent;box-shadow:inset 3px 0 rgb(56,121,217);color:inherit;font-weight:600;",
 				".sikb-profile-layout-option:focus-visible": "outline:2px solid rgb(56,121,217);outline-offset:1px;"
 			}
@@ -9809,16 +9851,23 @@ async function recreateSikbBotovaInput(root, expiredNode) {
 			syncSikbOptionsMenu(root);
 		}
 	}, [
-		["vcl/ui/Button", ("sikb-dim-unrelated-profiles"), {
-			content: sikbLocale("-dim-unrelated.label"),
-			classes: "sikb-document-toggle-option sikb-profile-layout-toggle-option sikb-profile-only",
+		["vcl/ui/Element", ("sikb-unrelated-profiles-label"), {
+			classes: "sikb-profile-layout-label sikb-profile-only sikb-unrelated-only",
+			content: sikbLocale("-unrelated-profiles.label")
+		}]
+	].concat(["none", "dim", "hide"].map(mode =>
+		["vcl/ui/Button", ("sikb-unrelated-profiles-" + mode), {
+			content: sikbLocale("-unrelated-" + mode + ".label"),
+			attributes: { title: sikbLocale("-unrelated-" + mode + ".title"),
+				"aria-label": sikbLocale("-unrelated-" + mode + ".title") },
+			classes: "sikb-profile-layout-option sikb-unrelated-profile-option sikb-profile-only sikb-unrelated-only",
 			onTap() {
-				const root = this.up("Tabs<Document>:root");
-				setSikbDimUnrelated(root, root.vars(["sikb.profile.dimUnrelated"]) !== true);
+				setSikbUnrelatedProfileMode(this.up("Tabs<Document>:root"), mode);
 			}
-		}],
-		["vcl/ui/Element", { classes: "seperator sikb-profile-only" }]
-	].concat(["horizontal", "vertical"].reduce((items, direction) => {
+		}]
+	)).concat([
+		["vcl/ui/Element", { classes: "seperator sikb-profile-only sikb-unrelated-only" }]
+	]).concat(["horizontal", "vertical"].reduce((items, direction) => {
 		items.push(["vcl/ui/Element", { classes: "sikb-profile-layout-label sikb-profile-only", content: sikbLocale("-layout-" + direction + ".label") }]);
 		["auto"].concat(SIKB_PROFILE_LAYOUT_COUNTS).forEach(count => items.push(
 			["vcl/ui/Button", ("sikb-profile-layout-" + direction + "-" + count), {

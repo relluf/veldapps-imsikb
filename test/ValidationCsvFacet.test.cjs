@@ -72,6 +72,17 @@ assert.strictEqual(cell.children[1].dataset.message,
 assert.strictEqual(cell.children[1].textContent, "_" + guid);
 assert.strictEqual(cell.title, "Bij Laag _" + guid + " ontbreekt grondsoort");
 cell.children = [];
+api.renderValidationLink(cell, "Ongeldig <value> (regel 1, positie 27398154)", "message");
+const positionLink = cell.children.find(child => child.tag === "a");
+assert.strictEqual(positionLink.textContent, "regel 1, positie 27398154");
+assert.deepStrictEqual(positionLink.dataset, { search: "", line: "1", column: "27398154",
+	message: "Ongeldig <value> (regel 1, positie 27398154)" });
+assert.strictEqual(cell.children.map(child => child.textContent).join(""), "Ongeldig <value> (regel 1, positie 27398154)",
+	"de volledige melding en haakjes blijven behouden als tekst; alleen de positie wordt klikbaar");
+assert.match(api.validationMessageHtml("Fout <value> (Line: 2, Column: 71)"),
+	/Fout &lt;value&gt; \(<a[^>]*data-line='2' data-column='71'[^>]*>Line: 2, Column: 71<\/a>\)/,
+	"ook de toast houdt de positie klikbaar en ontsnapt de overige melding");
+cell.children = [];
 api.renderValidationLink(cell, "immetingen:Analysis", "group");
 assert.strictEqual(cell.children[1].dataset.group, "immetingen:Analysis",
 	"the group link retains the entity name for Data tab navigation");
@@ -232,4 +243,29 @@ animationFrames.shift()();
 assert.strictEqual(refreshed, 0, "the first animation frame leaves the initial paint undisturbed");
 animationFrames.shift()();
 assert.strictEqual(refreshed, 1, "the second frame rebuilds the clipped cells once");
+xml.form = parsedForm;
+opened = null;
+assert(api.openValidationLink(root, {
+	target: { classList: { contains(value) { return value === "sikb-validation-csv-source-link"; } },
+		dataset: { search: "", line: "1130340", column: "71", message: "Ongeldig (regel 1130340, positie 71)" } },
+	preventDefault() {}
+}));
+assert.deepStrictEqual([opened.line, opened.column, opened.search], [1130340, 71, null],
+	"de CSV-positielink geeft de oorspronkelijke regel en kolom aan de bestaande XML-bronnavigatie door");
+const positionToast = toasts[toasts.length - 1];
+const toastCount = toasts.length;
+positionToast.click({ target: {
+	classList: { contains(value) { return value === "sikb-validation-csv-source-link"; } },
+	dataset: { search: "", line: "1130340", column: "71" }
+}, preventDefault() {} });
+assert.deepStrictEqual([opened.line, opened.column], [1130340, 71]);
+assert.strictEqual(toasts.length, toastCount, "de toast herhaalt de positienavigatie zonder een extra toast");
+layoutRoot.up = () => csv;
+assert.strictEqual(callbacks.onColumnRenderCell.call(list, cell, "XSD", { getAttribute() { return "Groep"; } }), true,
+	"de validatiecategorie XSD wordt geen verwijzing naar een niet-bestaande entiteittab");
+cell.children = [];
+assert.strictEqual(callbacks.onColumnRenderCell.call(list, cell, "Fout (regel 1, positie 27398154)", messageColumn), false);
+assert.strictEqual(cell.children.find(child => child.tag === "a").dataset.column, "27398154",
+	"de werkelijke Melding-kolomrenderer bouwt de positielink");
+
 console.log("SIKB validation CSV facet tests passed");

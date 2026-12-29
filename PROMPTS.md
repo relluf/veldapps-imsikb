@@ -13,6 +13,34 @@
 - [VA-20261106-2-BoToVa-toetsing - Excelvergelijking…](codex://threads/01a275c9-5aec-74f3-a4a0-bfc8c7b00e8e)
 - [VA-20261106-1-SIKB-rendering-en-navigatie…](codex://threads/01a276c7-7e94-75f1-9a1f-2d979e2d6ff1)
 
+## `2026/12/29` — Releaseoverzicht voor SIKB-bronnavigatie en verwijzingen in Data
+
+Voor [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) beschrijft [CHANGELOG.md]() de huidige werkboom, inclusief nieuwe bestanden. De controle omvat de diff en de bestandsverwijzingen. Voor deze documentatieronde zijn geen pakkettests of builds uitgevoerd.
+
+## `2026/12/22` — Dezelfde naam voor losse en verpakte Layer-objecten
+
+Voor [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) vraagt de gebruiker na de verklaring van het vormverschil om losse Layer-objecten dezelfde omschrijving als hun XML-wrapper te geven. De bestaande formatter is gedeeld en toegepast wanneer `guess` een Layer herkent, met voorrang op een bijkomend generiek naamveld. De bronobjecten, Sample-naamgeving en terugval voor niet-herkende objecten blijven intact. Het bijbehorende onderzoek en het gecombineerde vervolgverzoek staan eenmaal integraal in het issue-CHANGELOG; de knop-/breadcrumbcorrecties worden lokaal door Cavalion DevTools geregistreerd.
+
+Verificatie: LayerNameOf faalde vóór de wijziging op het losse laagobject en slaagt erna voor nul, drie dieptetrajecten, bijkomende namen, ontbrekende diepte, bronbehoud en de overige naam-/GML-ID-terugval. AlphaviewRows, DocumentDataView en BotovaDataView slagen ook, evenals syntax en gerichte diffcontrole. De relevante startscreenshot is eenmaal geverifieerd gearchiveerd en geregistreerd. Geen build, commit of uitrol.
+
+## `2026/12/22` — Xlink-doelen als gecachte Alphaview-kolom
+
+Voor [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) vraagt de gebruiker na het onderzoek om de resolved-objectkolom vóór tabelweergave terug te brengen en herhaalde verrijking te voorkomen. De SIKB-adapter maakt ondiepe weergavekopieën met `@_xlink:href-resolved`, behoudt hrefs en bronobjecten en hergebruikt bestaande verborgen XML-doelen. Per documentversie bewaart hij rijprojecties en gevonden/ontbrekende lokale doelen; nieuwe arrayrijen worden opgemerkt. Het facet installeert de gedeelde tabelhook en koppelt ook de GML-index aan parserresultaat plus XML. De oorspronkelijke opeenvolgende verzoeken en het referentiebeeld staan in het issue.
+
+Verificatie: `AlphaviewRows`, `DocumentDataView`, `ParserContract`, `BotovaDataView`, `DocumentSikbActions`, `DocumentSikbSourceFollow` en `DocumentSikbTechnicalOptions` slagen. De nieuwe proef controleert de extra kolom en bestaande naamgeving, lokale/ontbrekende/externe verwijzingen, bronserialisatie, ondiepe verwerking, hergebruik over verschillende tabellen, niet herhaald enumereren, gewijzigde arrayrijen en invalidatie bij nieuw resultaat of XML. De gedeelde Alphaview-regressies, bronsyntax en gerichte diffcontrole slagen. De oorspronkelijke grote bron is niet live herbeproefd; geen build, commit of uitrol. De referentiescreenshot is eenmalig geverifieerd gearchiveerd en geregistreerd.
+
+## `2026/12/17` — Niet-betrokken profielen met drie keuzes
+
+Voor [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) vervangt de sectie Niet-betrokken profielen de enkele dimknop, direct onder Groot document automatisch bijwerken. Drie even brede knoppen bieden •, dim en verberg. Eén documentgebonden mode stuurt de markering en het effect op kaarten en luie placeholders; de bestaande dimkeuze dient als terugval. Zonder betrokken profiel blijft alles zichtbaar. Wisselen naar of vanuit verbergen herstelt de indeling en het huidige profieldoel. Het label Weergave volgt editor is icoonloos en de volledige sectie is alleen zichtbaar zolang die keuze aanstaat.
+
+Zes gerichte tests slagen: DocumentSikbTechnicalOptions, DocumentSikbOptions, DocumentSikbValidationNavigation, DocumentSikbProfileBatch, DocumentSikbSourceFollow en DocumentSikbActions. De menucontrole volgt de echte DSL-volgorde, alle drie callbacks, gelijke knopbreedte en exclusieve selectie bij heropenen. De navigatieproef doorloopt geen effect → dim → verberg, cursorwissels, een onopgeloste bronidentiteit en terugkeer naar geen effect, inclusief layout-/focusherstel. De bestaande menufixture volgt nu de geërfde popup, profile-only separator en meerregelige gedeelde actiebindings. Syntax en gerichte diffcontrole slagen. De vervolgcontrole met DocumentSikbOptions en DocumentSikbTechnicalOptions bevestigt het directe verbergen en terugtonen van kop, knoppen en separator, het verborgen blijven bij heropenen en het icoonloze actielabel; beide tests en de syntaxcontrole slagen. Geen build of live browsercontrole uitgevoerd.
+
+## `2026/12/17` — Cursorvolgen en bronlinks bij validatiemeldingen
+
+Voor [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) volgt de bronselectie nu ook de bestaande omgekeerde analysemonster-/veldmonsterrelaties en alle vier geselecteerde meetobjecttypen. Profielkaarten en concrete fragmenten krijgen de blauwe selectie; een alias naar het eerste bewezen profieldoel en de gedeelde selectieklasse laten de document-shell dezelfde geslaagde focus herkennen. De validatie-CSV maakt de regel-/kolompositie in Melding klikbaar en behoudt GUID-links en herhaalbare meldingstoasts. De XML-resultaatroute deed dit al. Het gevraagde entiteitenoverzicht en de oorspronkelijke opdrachten staan in het issue.
+
+Negen gerichte tests slagen: DocumentSikbSourceFollow, ValidationCsvFacet, DocumentSikbValidationNavigation, DocumentSikbActions, DocumentSikbFollowDefault, ProfileMeasurementPoints, Profiles, ProfileZeroDepth en DocumentSikbProfileBatch. De compacte ASF01-fixture reproduceerde eerst de ontbrekende terugrelatie en controleert nu twee profielen, fragmentselectie, geneste Analysis-resultaten, Trench/Plot/MeasurementObject, de echte generieke bookmarkcontrole, terugkeer naar dezelfde identiteit en geen brede intervalhydratatie. De bestaande asynchrone proef bevestigt dat de laatste cursorgeneratie wint. CSV-controles dekken de werkelijke Melding-renderer, Nederlandse/Engelse posities, veilige tekst, regel-/kolomdoorgifte, toast-herhaling en de gewone XSD-categorie. Syntax- en diffcontrole slagen. De geladen applicatie en de oorspronkelijke 51 MB-bron zijn niet live herbeproefd; geen build uitgevoerd.
+
 ## `2026/12/16` — SIKB-, BoToVa- en BKN-releaseoverzicht
 
 Voor [VA-20261106-2-BoToVa-toetsing](/Dropbox-veldapps/Issues/:/), [VA-20261023-3-BoToVa-Boskalis](/Dropbox-veldapps/Issues/:/) en [VA-20261106-1-SIKB-rendering-en-navigatie](/Dropbox-veldapps/Issues/:/) beschrijft [CHANGELOG.md]() de actuele packagewijzigingen en dient deze als basis voor het voorgestelde commitbericht. De controle voor deze documentatiestap omvat de bronverschillen, de ongetrackte bestanden en de nieuwe Markdown-wijzigingen.

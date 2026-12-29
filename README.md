@@ -20,6 +20,28 @@ The purpose of this package is to centralize code and standards distilled from s
 
 Alleen zonder projectcollectie volgt de selectie de bestaande modeltypen `Borehole`, `Trench`, `Plot` en `MeasurementObject`. De oorspronkelijke collecties in `context.objects` behouden hun entiteittypen; de historische `boreholes` en `boreholeIndex` van de profielcontext bevatten de geselecteerde meetpunten voor lagen, monsters en uitgestelde profielopbouw. De viewer kiest zijn profielroute op dezelfde selectie, ook zonder boringen.
 
+Met **Weergave volgt editor** ingeschakeld staat onder Opties **Niet-betrokken profielen** met drie horizontale keuzes: **•** (geen effect), **dim** en **verberg**. `sikb.profile.unrelatedMode` bewaart de keuze als `none`, `dim` of `hide`; de bestaande `dimUnrelated`-instelling blijft de terugval voor een document dat nog geen nieuwe keuze heeft. Verbergen haalt niet-betrokken kaarten en luie placeholders uit de indeling. Zonder bronselectie blijven alle profielen zichtbaar. De actuele selectie wordt na een wijziging naar of vanuit verbergen opnieuw in beeld gebracht; heropenen van het menu markeert dezelfde keuze. De volgkeuze heeft een tekstlabel zonder icoon. Uitschakelen verbergt de volledige sectie direct; opnieuw inschakelen toont haar met behoud van de mode.
+
+### Bronpositie en gekoppelde profielelementen
+
+De cursorherkenning gebruikt UUID's in `gml:id`, lokale `xlink:href`-verwijzingen en `lokaalID`, of de identiteit van de omvattende `featureMember`. Een genest geïdentificeerd element kan via zijn modelvoorouders naar het betrokken profiel leiden. De navigatie selecteert de bewezen profielkaarten en hun concrete laag-, filter-, afwerking- of monsterfragmenten. De gedeelde bookmarkselectie verwijst bij meerdere betrokken kaarten naar de eerste geselecteerde kaart; de overige kaarten blijven geselecteerd. Alleen de nieuwste cursorgeneratie mag een uitgestelde render of viewportcorrectie afronden.
+
+`profiles.sampleProfileTargets(sample, context)` hergebruikt en cachet de bestaande veldwerkgraph. Daardoor vinden analysemonsters en analyses ook hun veldmonsters, filters en meetpunten wanneer alleen het veldmonster naar het analysemonster verwijst, via onder meer `InMengMonster`. Een bronobject zonder bewezen profielrelatie levert geen willekeurig of eerder geselecteerd profiel op.
+
+Zowel de XML- als CSV-validatieweergave maakt de regel-/kolompositie in de melding klikbaar. De CSV-route ondersteunt Nederlandstalige en Engelstalige posities, behoudt de oorspronkelijke tekst en haakjes, en geeft regel en kolom door aan de bestaande SIKB-bronnavigatie. GUID-links en herhaalbare meldingstoasts gebruiken dezelfde broncontext. `XSD` blijft een validatiecategorie; entiteitgroepen kunnen nog naar hun Data-tab navigeren.
+
+## Xlink-verwijzingen in Data
+
+De SIKB-gegevensweergave vult lokale `xlink:href`-verwijzingen vóór het tonen van een tabel aan met de extra kolom `@_xlink:href-resolved`. De oorspronkelijke href blijft staan; de nieuwe cel bevat het echte doelobject, zodat de bestaande `js.nameOf`-regels een leesbare naam kunnen tonen en de kolom verder kan worden uitgeklapt. Bestaande niet-enumereerbare resolved-attributen van de XML-library worden hergebruikt.
+
+`AlphaviewRows.create(resolve)` bereidt alleen de tabelrijen en directe celwaarden voor. Geneste subbomen en collecties worden pas bekeken wanneer zij zelf een tabel worden. Bronobjecten blijven ongewijzigd; afgeleide kolommen bestaan alleen op ondiepe weergavekopieën. Onopgeloste verwijzingen, externe URI's en codelijst-URN's blijven intact; deze weergave haalt geen externe documenten op.
+
+De facetcache hoort bij de identiteit van het parserresultaat én de onderliggende XML. Per bronobject wordt de weergavekopie hergebruikt, en per lokale href worden zowel gevonden als ontbrekende doelen bewaard. Terugnavigeren, filteren en opnieuw tekenen herhalen de verrijking niet. Nieuwe of vervangen arrayrijen worden wel opgemerkt. Een nieuw parserresultaat of vervangen XML maakt de rij-/doelcache ongeldig; de bestaande GML-opzoekindex volgt dezelfde documentlevensduur. Alphaview roept hiervoor de optionele `presentation.prepareRows`-hook aan vóór de kolombepaling, ook bij tabwissels, singletonweergave, Vooruit en cel-/kolomuitklappen.
+
+## Layer-omschrijvingen
+
+`js.nameOf` gebruikt voor een verpakte `{ "imsikb0101:Layer": layer }` en voor het losse, door `guess` herkende Layer-object dezelfde formatter: bovengrens, ondergrens en laagtype. Daardoor behoudt een laag bijvoorbeeld `0 cm-50 cm in situ (urn:2)` wanneer Alphaview de wrapper als een kolomwaarde uitklapt. Ook bij een bijkomend naamveld blijven de twee vormen gelijk. Ontbrekende diepten houden dezelfde placeholder; niet-herkende objecten behouden de bestaande naam-/GML-ID-terugval. De formatter wijzigt de brondata niet.
+
 ## Used by
 
 * veldoffice-rapportage-vcl

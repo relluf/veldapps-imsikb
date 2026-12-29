@@ -126,6 +126,7 @@ define(function() {
 				".sikb-borehole-profile .profile-description.sikb-source-fragment-selected,.sikb-borehole-profile .profile-filter-name.sikb-source-fragment-selected,.sikb-borehole-profile .profile-sample-label.sikb-source-fragment-selected": "fill:#1769c2;font-weight:700;",
 				".sikb-borehole-profile .profile-title.sikb-source-fragment-selected": "fill:#1769c2;",
 				".sikb-profile-grid.dim-unrelated .sikb-profile-card:not(.selected),.sikb-profile-grid.dim-unrelated .sikb-profile-placeholder:not(.selected)": "opacity:0.38;",
+				".sikb-profile-grid.hide-unrelated .sikb-profile-card:not(.selected),.sikb-profile-grid.hide-unrelated .sikb-profile-placeholder:not(.selected)": "display:none;",
 					".sikb-profile-card.filtered-out": "display:none;",
 					".sikb-profile-defs": "position:absolute;width:0;height:0;overflow:hidden;",
 					".sikb-profile-layout": "position:absolute;left:0;right:0;top:32px;bottom:0;overflow:hidden;width:auto;height:auto;background:white;",

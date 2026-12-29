@@ -1,3 +1,22 @@
+### `2026/12/29` Improves SIKB source following and resolves Data references
+
+SIKB profiles follow more source objects, validation CSV messages link to their XML positions, and Data exposes local reference targets.
+
+#### Profile and validation navigation
+
+* Extends [src/profiles.js]() and [src/vcl-comps/Tabs$/Document.sikb.js]() to follow analysis samples through fieldwork relations in either direction and focus the matching parts of boreholes, trenches, plots and other measurement objects.
+* Marks all related profiles and uses the first matching profile as the shared source bookmark.
+* Adds leave visible, dim and hide choices for unrelated profiles in the facet and [src/vcl-comps/Tabs$/Document.sikb.css.js](), with the previous dim setting as a fallback.
+* Updates [src/vcl-comps/Tabs$/Document.sikb.validation-csv.js]() so Dutch and English line and column references work as source links in cells and message toasts alongside GUID links.
+
+#### Data projection and coverage
+
+* Adds [src/AlphaviewRows.js]() to expose local targets as an expandable `@_xlink:href-resolved` column before column discovery, using shallow display copies and cached hits and misses.
+* Keys the row projection and GML index to the parser result and XML, and keeps external references and source objects intact.
+* Shares layer descriptions between wrapped and standalone Layer objects in [src/js/nameOf/methods.js]().
+* Adds [test/AlphaviewRows.test.cjs](), [test/DocumentSikbSourceFollow.test.cjs]() and [test/LayerNameOf.test.cjs](). Extends the SIKB action, options and validation suites under [test/]() and updates [package.json]().
+* Updates [README.md](), [.md]() and [PROMPTS.md]() for source following, profile options and Data projections.
+
 ### `2026/12/16` Expands SIKB exchange, BoToVa controls and BKN comparisons
 
 SIKB documents gain richer testing and profile controls, updated BKN workbooks and a TerraIndex conversion preview.

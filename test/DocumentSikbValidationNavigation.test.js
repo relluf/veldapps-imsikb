@@ -7,6 +7,10 @@ const vm = require("vm");
 
 const root = path.resolve(__dirname, "..");
 const source = fs.readFileSync(path.join(root, "src/vcl-comps/Tabs$/Document.sikb.js"), "utf8");
+const modeStart = source.indexOf("function sikbUnrelatedProfileMode(");
+const modeEnd = source.indexOf("function syncSikbProfileLayoutOptions(", modeStart);
+const modes = new Function(source.slice(modeStart, modeEnd) +
+    "; return { get: sikbUnrelatedProfileMode, apply: applySikbUnrelatedProfileMode }; ")();
 const validationCss = fs.readFileSync(path.join(root, "src/vcl-comps/Tabs$/Document.sikb.css.js"), "utf8");
 assert.match(validationCss, /sikb-validation-data \.\{ListRow\}\.selected\.selected\.selected \.Column-message-content\": \"color:white;/);
 assert.match(validationCss, /sikb-validation-data \.\{ListRow\}\.selected\.selected\.selected \.Column-message-content \*\": \"color:inherit;/);
@@ -69,7 +73,7 @@ const navigation = new Function("cachedIdKeysOf", "sikbAnalysisSourceTargets",
     "uniqueObjects", "SikbProfiles",
     "sikbGuidOf", "sikbPreviewGridOf", "materializeSikbProfileBookmark",
     "attachSikbProfileZoom", "sikbPreviewContentNodeOf", "focusSikbProfileCard",
-    "SIKB_NAVIGATION_MATERIALIZE_LIMIT",
+    "SIKB_NAVIGATION_MATERIALIZE_LIMIT", "applySikbUnrelatedProfileMode",
     source.slice(start, end) + "; return { indices: sikbProfileIndicesForGuid, focus: focusSikbRelatedProfiles };"
 )(
     (unused, item) => item["@_gml:id"] ? [item["@_gml:id"]] : [],
@@ -78,7 +82,8 @@ const navigation = new Function("cachedIdKeysOf", "sikbAnalysisSourceTargets",
     () => [],
     () => [],
     values => Array.from(new Set(values)),
-    { relatedProfileTargets(profile) { return profile.related; },
+    { sampleProfileTargets(value) { return [value]; },
+        relatedProfileTargets(profile) { return profile.related; },
         resolveRelationTargets(value) { return value === layer || value === filter ? [boreA] : []; } },
     value => (String(value).match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i) || [""])[0].toLowerCase(),
     preview => preview.grid,
@@ -86,7 +91,7 @@ const navigation = new Function("cachedIdKeysOf", "sikbAnalysisSourceTargets",
     () => {},
     preview => preview.content,
     () => { throw Error("modern navigation must use the relation selector"); },
-    8
+    8, modes.apply
 );
 assert.deepStrictEqual(navigation.indices(state, guid.boreA), [0],
     "a borehole selects its parent profile");
@@ -178,15 +183,35 @@ assert.strictEqual(materialized, 8,
 assert.strictEqual(vars["sikb.profile.selectedIndices"].length, 20,
     "the remaining related profiles keep their selection identity as lazy bookmarks");
 
-const dimStart = source.indexOf("function setSikbDimUnrelated(");
+state.profiles = [profileA, profileB];
+state.profileRelationCache = null;
+grid.querySelector = () => null;
+const dimStart = source.indexOf("function setSikbUnrelatedProfileMode(");
 const dimEnd = source.indexOf("function setSikbProfileLayout(", dimStart);
-const setDim = new Function("syncSikbProfileLayoutOptions", "sikbPreviewGridOf",
-    source.slice(dimStart, dimEnd) + "; return setSikbDimUnrelated;")(() => {}, () => grid);
-assert.strictEqual(vars["sikb.profile.dimUnrelated"], true);
-setDim(sourceForm, false);
-assert(!classes.has("dim-unrelated"), "the optional dim setting can be turned off");
-setDim(sourceForm, true);
-assert(classes.has("dim-unrelated"), "the optional dim setting can be turned on");
+let reflows = 0;
+let restored = 0;
+const setMode = new Function("sikbUnrelatedProfileMode", "syncSikbProfileLayoutOptions", "sikbPreviewGridOf",
+    "applySikbUnrelatedProfileMode", "updateSikbProfileGridColumns", "attachSikbProfileZoom", "restoreSikbCurrentProfile",
+    source.slice(dimStart, dimEnd) + "; return setSikbUnrelatedProfileMode;")(
+    modes.get, () => {}, () => grid, modes.apply, () => { reflows++; }, () => {}, () => { restored++; });
+assert.strictEqual(modes.get(sourceForm), "dim", "the previous dim choice remains the initial mode");
+setMode(sourceForm, "none");
+assert(!classes.has("dim-unrelated") && !classes.has("hide-unrelated"), "the bullet removes both effects");
+setMode(sourceForm, "dim");
+assert(classes.has("dim-unrelated") && !classes.has("hide-unrelated"), "dim only makes unrelated cards lighter");
+setMode(sourceForm, "hide");
+assert(classes.has("hide-unrelated") && !classes.has("dim-unrelated"), "hide replaces the dim effect");
+navigation.focus(sourceForm, guid.boreB);
+assert.deepStrictEqual(Array.from(selected), [1], "a cursor move changes the visible target while hide remains active");
+assert(classes.has("hide-unrelated"));
+navigation.focus(sourceForm, guid.missing);
+assert(!classes.has("hide-unrelated") && !classes.has("dim-unrelated"), "no proven target leaves all profiles visible");
+navigation.focus(sourceForm, guid.layer);
+assert(classes.has("hide-unrelated"), "a later proven target restores the chosen hide mode");
+setMode(sourceForm, "none");
+assert(!classes.has("dim-unrelated") && !classes.has("hide-unrelated"));
+assert.strictEqual(reflows, 2, "entering and leaving hide updates the profile layout");
+assert.strictEqual(restored, 2, "the current profile is restored after either reflow");
 
 const messageStart = source.indexOf("function sikbValidationMessageHtml(");
 const messageEnd = source.indexOf("function materializeSikbProfileBookmark", messageStart);

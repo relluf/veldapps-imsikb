@@ -312,6 +312,16 @@ define(function(require) {
 		};
 		return context.fieldworkGraph = { resolve: resolve };
 	}
+	function sampleProfileTargets(sample, context) {
+		const cache = context.sampleProfileTargetsCache || (context.sampleProfileTargetsCache = new WeakMap());
+		let targets = cache.get(sample);
+		if(targets === undefined) {
+			const fieldwork = fieldworkGraph(context).resolve(sample);
+			targets = Array.from(new Set([sample].concat(fieldwork.samples, fieldwork.filters, fieldwork.boreholes)));
+			cache.set(sample, targets);
+		}
+		return targets;
+	}
 	const fieldworkTestingByXml = new WeakMap();
 	function fieldworkTestingFor(context) {
 		const sources = context && context.xml && fieldworkTestingByXml.get(context.xml);
@@ -1451,6 +1461,7 @@ define(function(require) {
 		relationRoleOf: relationRoleOf,
 		resolveRelationTargets: resolveRelationTargets,
 		fieldworkGraph: fieldworkGraph,
+		sampleProfileTargets: sampleProfileTargets,
 		linkFieldworkTesting: linkFieldworkTesting,
 		fieldworkTestingFor: fieldworkTestingFor,
 		unlinkFieldworkTesting: unlinkFieldworkTesting,
